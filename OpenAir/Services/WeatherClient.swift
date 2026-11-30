@@ -2,13 +2,15 @@ import CoreLocation
 import Foundation
 import WeatherKit
 
-protocol WeatherProviding: Sendable {
+nonisolated protocol WeatherProviding: Sendable {
     func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot
 }
 
+@MainActor
 struct WeatherKitClient: WeatherProviding {
     private let service = WeatherService.shared
 
+    @MainActor
     func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
         let startDate = Date()
         let endDate = HourlyForecastHorizon.endDate(from: startDate)
@@ -77,10 +79,12 @@ struct WeatherKitClient: WeatherProviding {
     }
 }
 
+@MainActor
 struct PreviewWeatherClient: WeatherProviding {
     var snapshot = WeatherSnapshot.preview
     var error: (any Error)?
 
+    @MainActor
     func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
         if let error { throw error }
         return WeatherSnapshot(

@@ -312,6 +312,7 @@ final class TravelWeatherProvider: WeatherProviding {
     private var continuation: CheckedContinuation<Void, Never>?
     private var suspensionWaiter: CheckedContinuation<Void, Never>?
 
+    @MainActor
     func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
         coordinates.append(coordinate)
         if suspendNext {

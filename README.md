@@ -4,7 +4,7 @@
 
 **Know when to open your windows.**
 
-OpenAir is an iOS 26 SwiftUI app that recommends when outdoor temperature, dew point, rain, and wind are suitable for opening windows.
+OpenAir is a SwiftUI app for iOS 26 and later that recommends when outdoor temperature, dew point, rain, and wind are suitable for opening windows.
 
 <a href="https://apps.apple.com/us/app/openair-window-weather/id6777466080">
   <img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" alt="Download on the App Store" width="150" />
@@ -29,8 +29,8 @@ OpenAir is an iOS 26 SwiftUI app that recommends when outdoor temperature, dew p
 
 ## Requirements
 
-- Xcode 26
-- iOS 26 simulator or device
+- Xcode 27.2 with the iOS 27.2 SDK
+- iOS 26 or later simulator or device
 - Apple Developer account with WeatherKit enabled
 - Bundle ID: `com.openairapp.openair`
 
@@ -39,7 +39,7 @@ OpenAir is an iOS 26 SwiftUI app that recommends when outdoor temperature, dew p
 1. Open `OpenAir.xcodeproj`.
 2. Select a development team for the `OpenAir` target.
 3. Enable WeatherKit for the bundle ID `com.openairapp.openair` in the Apple Developer portal.
-4. Build on an iOS 26 simulator or device.
+4. Build on an iOS 26 or later simulator or device.
 
 Unsigned simulator builds can use **Use Demo Weather** when WeatherKit authentication is unavailable.
 

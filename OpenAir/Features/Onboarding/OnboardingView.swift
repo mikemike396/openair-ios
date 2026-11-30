@@ -116,7 +116,7 @@ struct OnboardingView: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
             }
             .opacity(isSearchFocused ? 0 : 1)
             .allowsHitTesting(!isSearchFocused)
