@@ -66,7 +66,7 @@ private struct CircularStatusFace: View {
 }
 
 private struct StatusArc: Shape {
-    func path(in rect: CGRect) -> Path {
+    nonisolated func path(in rect: CGRect) -> Path {
         var path = Path()
         let size = min(rect.width, rect.height)
         let radius = size * 0.46
