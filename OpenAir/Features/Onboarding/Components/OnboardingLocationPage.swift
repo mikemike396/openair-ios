@@ -66,7 +66,11 @@ struct OnboardingLocationPage: View {
                 .accessibilityIdentifier("selectedLocationLabel")
             }
 
-            TextField("Search city", text: $query)
+            TextField(
+                "Search city",
+                text: $query,
+                prompt: Text("Search city").foregroundStyle(Color.primary.opacity(0.75))
+            )
                 .textContentType(.addressCity)
                 .focused(isSearchFocused)
                 .padding()
