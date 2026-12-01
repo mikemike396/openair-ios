@@ -45,10 +45,9 @@ struct ForecastPlotView: View {
     }
 
     private var selectedValues: String {
-        guard let selectedItem else { return "" }
+        guard selectedItem != nil else { return "" }
         var values = plot.series.map { series in
-            let value = series.metric.formattedValue(for: selectedItem, precipitationUnit: plot.precipitationUnit)
-                ?? String(localized: "Unavailable")
+            let value = selectedReading(for: series.metric) ?? String(localized: "Unavailable")
             return "\(series.title), \(value)"
         }
         if plot.showsAmounts {
@@ -112,9 +111,19 @@ struct ForecastPlotView: View {
         return plot.hourlyAmounts.first { $0.contains(selectedItem.date) }
     }
 
+    private func selectedReading(for metric: ForecastMetric) -> String? {
+        selectedItem.flatMap { metric.formattedValue(for: $0, precipitationUnit: plot.precipitationUnit) }
+    }
+
     @ViewBuilder
     private var legend: some View {
+        let sizingValues = [plot.yDomain.lowerBound, plot.yDomain.upperBound].map(plot.label(for:))
         ForEach(plot.series) { series in
+            let title = switch series.metric {
+            case .wind: String(localized: "Wind")
+            case .gust: String(localized: "Gusts")
+            default: series.title
+            }
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Path { path in
                     path.move(to: CGPoint(x: 0, y: 2))
@@ -122,11 +131,27 @@ struct ForecastPlotView: View {
                 }
                 .stroke(series.metric.color, style: series.metric.lineStyle)
                 .frame(width: 15, height: 4)
-                Text(series.title)
-                    .font(.caption.weight(.semibold))
+                readingLabel(title, value: selectedReading(for: series.metric), sizingValues: sizingValues)
             }
+            .font(.caption.weight(.semibold))
             .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func readingLabel(_ title: String, value: String?, sizingValues: [String]) -> some View {
+        ZStack(alignment: .topLeading) {
+            // Keep the legend at the same height when values gain digits or become unavailable.
+            Text("\(title): —")
+                .hidden()
+                .accessibilityHidden(true)
+            ForEach(sizingValues.indices, id: \.self) { index in
+                Text("\(title): \(sizingValues[index])")
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
+            Text("\(title): \(value ?? "—")")
+        }
+        .monospacedDigit()
     }
 
     private var chart: some View {
@@ -170,7 +195,7 @@ struct ForecastPlotView: View {
     }
 
     private var hourlyAmountRow: some View {
-        let selectedInches = selectedAmount?.inches
+        let amount = selectedAmount.map { plot.precipitationUnit.formatted(inches: $0.inches) }
         let maximum = plot.amountScaleMaximum
         let domain = 0...maximum
         let ticks = [0, maximum]
@@ -178,17 +203,11 @@ struct ForecastPlotView: View {
 
         return VStack(alignment: .leading, spacing: 4) {
             chartHeader(rangeTotal: rangeTotalText) {
-                // Measure all headings so scrubbing cannot switch the header between one and two rows.
-                ZStack(alignment: .topLeading) {
-                    Text("Amount")
-                        .opacity(selectedInches == nil ? 1 : 0)
-                    ForEach(plot.amountValues, id: \.self) { inches in
-                        let amount = plot.precipitationUnit.formatted(inches: inches)
-                        Text("Amount · \(amount)")
-                            .opacity(inches == selectedInches ? 1 : 0)
-                    }
-                }
-                .monospacedDigit()
+                readingLabel(
+                    String(localized: "Amount"),
+                    value: amount,
+                    sizingValues: plot.amountValues.map(plot.precipitationUnit.formatted(inches:))
+                )
             }
 
             if plot.hasAccumulation {
