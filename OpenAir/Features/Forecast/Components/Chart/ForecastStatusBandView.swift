@@ -3,64 +3,68 @@ import SwiftUI
 struct ForecastStatusBandView: View {
     let segments: [ForecastStatusSegment]
     let xDomain: ClosedRange<Date>
+    let calendar: Calendar
+    let axes: ForecastAxisMetrics
+    let selectedItem: ForecastTimelineItem?
+    let selectDate: (Date) -> Void
+    let adjustSelection: (AccessibilityAdjustmentDirection) -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            Color.clear
-                .frame(width: ForecastAxisMetrics.plotLeadingInset)
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.12))
 
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.secondary.opacity(0.12))
-
-                    ForEach(segments) { segment in
-                        Rectangle()
-                            .fill(segment.status.color)
-                            .frame(
-                                width: segmentWidth(segment, totalWidth: proxy.size.width),
-                                height: proxy.size.height
-                            )
-                            .offset(
-                                x: position(for: segment.start, totalWidth: proxy.size.width)
-                            )
-                    }
-
-                    ForEach(
-                        ForecastDayBoundary.boundaries(
-                            for: xDomain,
-                            width: proxy.size.width
-                        )
-                    ) { boundary in
-                        Rectangle()
-                            .fill(Color.white.opacity(0.3))
-                            .frame(width: 1, height: max(proxy.size.height - 5, 0))
-                            .offset(x: boundary.position)
-                    }
+                ForEach(segments) { segment in
+                    let start = position(for: segment.start, width: proxy.size.width)
+                    let end = position(for: segment.end, width: proxy.size.width)
+                    Rectangle()
+                        .fill(segment.status.color)
+                        .frame(width: max(end - start, 0))
+                        .offset(x: start)
                 }
-                .clipShape(.capsule)
+
+                ForEach(ForecastDayBoundary.boundaries(for: xDomain, width: proxy.size.width, calendar: calendar)) { boundary in
+                    Rectangle()
+                        .fill(Color.white.opacity(0.3))
+                        .frame(width: 1, height: max(proxy.size.height - 5, 0))
+                        .offset(x: boundary.position)
+                }
+            }
+            .clipShape(.capsule)
+            .overlay(alignment: .leading) {
+                if let selectedItem {
+                    Rectangle()
+                        .fill(.primary)
+                        .frame(width: 1.5)
+                        .offset(x: position(for: selectedItem.date, width: proxy.size.width))
+                }
+            }
+            .overlay {
+                ForecastTimelineScrubber { x, width in
+                    let duration = xDomain.upperBound.timeIntervalSince(xDomain.lowerBound)
+                    selectDate(xDomain.lowerBound.addingTimeInterval(duration * x / width))
+                }
             }
         }
+        .frame(height: 16)
+        .padding(.leading, axes.leadingInset)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Open and closed recommendation status over the forecast period")
+        .accessibilityLabel("Window recommendations")
+        .accessibilityValue(selectionDescription)
+        .accessibilityAdjustableAction(adjustSelection)
     }
 
-    private func segmentWidth(
-        _ segment: ForecastStatusSegment,
-        totalWidth: CGFloat
-    ) -> CGFloat {
-        max(
-            position(for: segment.end, totalWidth: totalWidth)
-                - position(for: segment.start, totalWidth: totalWidth),
-            0
-        )
+    private var selectionDescription: String {
+        guard let selectedItem else { return "" }
+        let style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).weekday(.abbreviated).hour()
+        return "\(selectedItem.date.formatted(style)), \(selectedItem.status.shortTitle)"
     }
 
-    private func position(for date: Date, totalWidth: CGFloat) -> CGFloat {
+    private func position(for date: Date, width: CGFloat) -> CGFloat {
         let duration = xDomain.upperBound.timeIntervalSince(xDomain.lowerBound)
         guard duration > 0 else { return 0 }
-
         let fraction = date.timeIntervalSince(xDomain.lowerBound) / duration
-        return totalWidth * min(max(fraction, 0), 1)
+        return width * min(max(fraction, 0), 1)
     }
 }

@@ -77,6 +77,7 @@ private final class ReviewUserPreferenceStore: UserPreferenceStoring {
     var backgroundFollowTipState: BackgroundFollowTipState = .uninitialized
     var recommendationStabilization: RecommendationStabilizationState?
     var forecastRange = ForecastRange.tenDays
+    var forecastReadings: Set<ForecastMetric>?
     var preferences = ComfortPreferences.default(for: Locale(identifier: "en_US"))
     var reviewSignificantEventCount = 0
     var lastReviewRequestAttemptAt: Date?

@@ -18,18 +18,20 @@ struct ForecastChartDataTests {
         let data = ForecastChartData(
             items: sourceItems,
             unit: .celsius,
-            preferences: ComfortPreferences()
+            preferences: ComfortPreferences(),
+            readings: [.temperature, .dewPoint],
+            precipitationUnit: .inches
         )
 
         #expect(data.items.count == HourlyForecastHorizon.hourCount)
-        #expect(data.items[0].temperature == 20)
+        #expect(ForecastMetric.temperature.value(for: data.items[0]) == 20)
         #expect(data.items[0].dewPoint == 10)
         #expect(data.xDomain.lowerBound == start)
         #expect(data.xDomain.upperBound == start.addingTimeInterval(Double(HourlyForecastHorizon.hourCount) * 60 * 60))
     }
 
     @Test
-    func precomputesDomainsAndStatusSegments() {
+    func precomputesDomainsAndStatusSegments() throws {
         var preferences = ComfortPreferences()
         preferences.idealMinimumFahrenheit = 55
         preferences.idealMaximumFahrenheit = 75
@@ -47,12 +49,15 @@ struct ForecastChartDataTests {
         let data = ForecastChartData(
             items: sourceItems,
             unit: .fahrenheit,
-            preferences: preferences
+            preferences: preferences,
+            readings: [.temperature, .dewPoint],
+            precipitationUnit: .inches
         )
 
-        #expect(data.temperature.referenceLines.map(\.value) == [55, 75])
-        #expect(data.temperature.yDomain.lowerBound < 55)
-        #expect(data.temperature.yDomain.upperBound > 80)
+        let plot = try #require(data.plots.first)
+        #expect(plot.series.first?.references == [55, 75])
+        #expect(plot.yDomain.lowerBound <= 45)
+        #expect(plot.yDomain.upperBound >= 80)
         #expect(data.statusSegments.count == 2)
     }
 
@@ -70,7 +75,9 @@ struct ForecastChartDataTests {
         let data = ForecastChartData(
             items: sourceItems,
             unit: .fahrenheit,
-            preferences: ComfortPreferences()
+            preferences: ComfortPreferences(),
+            readings: [.temperature, .dewPoint],
+            precipitationUnit: .inches
         )
 
         let selected = try #require(
@@ -80,18 +87,137 @@ struct ForecastChartDataTests {
         #expect(selected.date == start.addingTimeInterval(60 * 60))
     }
 
-    @Test
-    func usesSelectedTemperatureSourceForChartValues() {
+    @Test(arguments: [TemperatureEvaluationSource.actual, .feelsLike])
+    func plotsOnlyTheConfiguredTemperatureBesideDewPoint(source: TemperatureEvaluationSource) throws {
         var preferences = ComfortPreferences()
-        preferences.temperatureEvaluationSource = .feelsLike
+        preferences.temperatureEvaluationSource = source
         let data = ForecastChartData(
             items: [forecastItem(date: .now, temperature: 62, apparentTemperature: 48, dewPoint: 50)],
             unit: .fahrenheit,
-            preferences: preferences
+            preferences: preferences,
+            readings: [.temperature, .dewPoint],
+            precipitationUnit: .inches
         )
 
-        #expect(data.items[0].temperature == 48)
-        #expect(data.temperature.title == "Feels like")
+        let plot = try #require(data.plots.first)
+        #expect(data.plots.count == 1)
+        #expect(plot.series.map(\.metric) == [.temperature, .dewPoint])
+        #expect(plot.series.first?.title == source.temperatureLabel)
+        #expect(plot.series.compactMap { $0.points.first?.value } == [source == .actual ? 62 : 48, 50])
+        #expect(ForecastMetric.temperature.formattedValue(for: data.items[0], precipitationUnit: .inches) == (source == .actual ? "62°F" : "48°F"))
+        #expect(plot.series.first?.references.count == 2)
+    }
+
+    @Test(arguments: [true, false])
+    func plotsHourlyAmountsWithoutBridgingGaps(showsChance: Bool) throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let hours: [(offset: Int, amount: Double?)] = [
+            (0, 0.5), (1, 0), (2, 0.375), (3, 0.25), (4, nil),
+            (5, 0.5), (6, 0), (7, 0.25), (9, 0.125)
+        ]
+        let items = hours.map { hour in
+            forecastItem(
+                date: start.addingTimeInterval(Double(hour.offset) * 3600),
+                temperature: 60,
+                dewPoint: 50,
+                chance: hour.amount == 0 ? 0.2 : 0.8,
+                amount: hour.amount
+            )
+        }
+        let data = ForecastChartData(
+            items: items,
+            unit: .fahrenheit,
+            preferences: ComfortPreferences(),
+            readings: showsChance ? [.precipitationChance, .precipitationAmount] : [.precipitationAmount],
+            precipitationUnit: .inches,
+            observationDate: start
+        )
+        let plot = try #require(data.plots.first)
+
+        #expect(data.plots.count == 1)
+        #expect(plot.kind == .precipitation)
+        #expect(plot.showsChance == showsChance)
+        if showsChance {
+            #expect(plot.label(for: plot.yDomain.upperBound) == 1.0.formatted(.percent))
+            #expect(plot.series.first?.title == ForecastMetric.precipitationChance.title(for: .actual))
+            #expect(plot.series.first?.points.map(\.date) == items.dropFirst().map(\.weather.date))
+        }
+        #expect(plot.hourlyAmounts.map(\.inches) == [0, 0.375, 0.25, 0.5, 0, 0.25, 0.125])
+        #expect(plot.amountPoints.map(\.date) == (1...10).map { start.addingTimeInterval(Double($0) * 3600) })
+        #expect(plot.amountPoints.map(\.seriesID) == [0, 0, 0, 0, 1, 1, 1, 1, 2, 2])
+        #expect(plot.amountPoints.map(\.value) == [0, 0.375, 0.25, 0.25, 0.5, 0, 0.25, 0.25, 0.125, 0.125])
+        #expect(plot.amountScaleMaximum == 0.5)
+        #expect(plot.rangePrecipitationTotalInches == 1.5)
+    }
+
+    @Test
+    func amountOnlyUsesTheDepthScale() throws {
+        let item = forecastItem(date: .now, temperature: 65, dewPoint: 50, amount: 0.08)
+        let data = ForecastChartData(
+            items: [item],
+            unit: .fahrenheit,
+            preferences: ComfortPreferences(),
+            readings: [.precipitationAmount],
+            precipitationUnit: .inches
+        )
+        let plot = try #require(data.plots.first)
+
+        #expect(plot.label(for: plot.yDomain.upperBound) == ForecastPrecipitationUnit.inches.axisLabel(0.1))
+        #expect(plot.hourlyAmounts.first?.inches == 0.08)
+        #expect(plot.amountPoints.map(\.value) == [0.08, 0.08])
+        #expect(plot.showsChart)
+        #expect(plot.rangePrecipitationTotalInches == 0.08)
+    }
+
+    @Test(arguments: [0, nil] as [Double?])
+    func rangeTotalDistinguishesDryFromUnavailable(amount: Double?) throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let data = ForecastChartData(
+            items: [
+                forecastItem(date: start, temperature: 65, dewPoint: 50, amount: 0.25),
+                forecastItem(date: start.addingTimeInterval(3600), temperature: 65, dewPoint: 50, amount: amount)
+            ],
+            unit: .fahrenheit,
+            preferences: ComfortPreferences(),
+            readings: [.precipitationAmount],
+            precipitationUnit: .inches,
+            observationDate: start
+        )
+        let plot = try #require(data.plots.first)
+
+        #expect(plot.rangePrecipitationTotalInches == amount)
+        #expect(!plot.showsChart)
+    }
+
+    @Test
+    func tracePrecipitationDoesNotDisplayAsZero() {
+        #expect(ForecastPrecipitationUnit.inches.formatted(inches: 0.001).hasPrefix("<"))
+        #expect(ForecastPrecipitationUnit.millimeters.formatted(inches: 0.001).hasPrefix("<"))
+        #expect(!ForecastPrecipitationUnit.inches.formatted(inches: 0).hasPrefix("<"))
+    }
+
+    @Test
+    func sharedWindScaleKeepsGapsInGustForecast() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let data = ForecastChartData(
+            items: [
+                forecastItem(date: start, temperature: 60, dewPoint: 50, gust: 15),
+                forecastItem(date: start.addingTimeInterval(3600), temperature: 60, dewPoint: 50),
+                forecastItem(date: start.addingTimeInterval(7200), temperature: 60, dewPoint: 50, gust: 28)
+            ],
+            unit: .fahrenheit,
+            preferences: ComfortPreferences(),
+            readings: [.wind, .gust],
+            precipitationUnit: .inches
+        )
+
+        let plot = try #require(data.plots.first)
+        #expect(data.plots.count == 1)
+        #expect(plot.series.map(\.metric) == [.wind, .gust])
+        #expect(plot.series[0].points.count == 3)
+        let gusts = plot.series[1].points
+        #expect(gusts.map(\.value) == [15, 28])
+        #expect(Set(gusts.map(\.seriesID)).count == 2)
     }
 
     private func forecastItem(
@@ -99,7 +225,10 @@ struct ForecastChartDataTests {
         temperature: Double,
         apparentTemperature: Double? = nil,
         dewPoint: Double,
-        status: RecommendationStatus = .open
+        status: RecommendationStatus = .open,
+        gust: Double? = nil,
+        chance: Double = 0,
+        amount: Double? = nil
     ) -> (weather: HourlyWeather, recommendation: Recommendation) {
         (
             weather: HourlyWeather(
@@ -107,11 +236,12 @@ struct ForecastChartDataTests {
                 temperatureFahrenheit: temperature,
                 apparentTemperatureFahrenheit: apparentTemperature,
                 dewPointFahrenheit: dewPoint,
-                precipitationChance: 0,
+                precipitationChance: chance,
+                precipitationAmountInches: amount,
                 isPrecipitating: false,
                 isThunderstorm: false,
                 windMPH: 0,
-                gustMPH: nil,
+                gustMPH: gust,
                 symbolName: "sun.max"
             ),
             recommendation: Recommendation(status: status, reasons: [])

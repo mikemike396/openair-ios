@@ -7,6 +7,7 @@ fileprivate extension String {
     static let lastKnownCurrentLocation = "lastKnownCurrentLocation"
     static let preferences = "comfortPreferences"
     static let forecastRange = "forecastRange"
+    static let forecastReadings = "forecastReadings"
     static let reviewSignificantEventCount = "reviewSignificantEventCount"
     static let lastReviewRequestAttemptAt = "lastReviewRequestAttemptAt"
     static let followLocationInBackground = "followLocationInBackground"
@@ -33,6 +34,7 @@ protocol UserPreferenceStoring: AnyObject {
     var recommendationStabilization: RecommendationStabilizationState? { get set }
     var preferences: ComfortPreferences { get set }
     var forecastRange: ForecastRange { get set }
+    var forecastReadings: Set<ForecastMetric>? { get set }
     var reviewSignificantEventCount: Int { get set }
     var lastReviewRequestAttemptAt: Date? { get set }
 }
@@ -157,6 +159,18 @@ final class UserPreferenceStore: UserPreferenceStoring {
                 newValue: newValue
             )
         }
+    }
+
+    var forecastReadings: Set<ForecastMetric>? {
+        get {
+            access(keyPath: \.forecastReadings)
+            guard let data = userDefaults.data(forKey: .forecastReadings),
+                  let readings = try? JSONDecoder().decode([String].self, from: data) else { return nil }
+            return Set(readings.compactMap { reading in
+                reading == "feelsLike" ? .temperature : ForecastMetric(rawValue: reading)
+            })
+        }
+        set { setter(keyPath: \.forecastReadings, key: .forecastReadings, newValue: newValue) }
     }
 
     var reviewSignificantEventCount: Int {

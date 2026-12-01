@@ -10,6 +10,17 @@ struct ForecastTimelineSupportTests {
     }
 
     @Test
+    func selectedHourShowsTheFirstReasonForEitherStatus() throws {
+        let open = try item(hour: 10, status: .open, reasons: [.comfortableTemperature, .lightWind])
+        let closed = try item(hour: 11, status: .keepClosed, reasons: [.activePrecipitation, .windy])
+        let missing = try item(hour: 12, status: .keepClosed)
+
+        #expect(open.reasonText == RecommendationReason.comfortableTemperature.label)
+        #expect(closed.reasonText == RecommendationReason.activePrecipitation.label)
+        #expect(missing.reasonText == String(localized: "Reason unavailable"))
+    }
+
+    @Test
     func testStatusSegmentsMergeConsecutiveMatchingStatuses() throws {
         let items = [
             try item(hour: 10, status: .open),
@@ -56,7 +67,7 @@ struct ForecastTimelineSupportTests {
     }
 
     @Test
-    func testStatusSegmentsSmoothOneHourValidReason() throws {
+    func testStatusSegmentsKeepOneHourHumidityClosure() throws {
         let items = [
             try item(hour: 10, status: .open),
             try item(hour: 11, status: .keepClosed, reasons: [.humid]),
@@ -65,12 +76,14 @@ struct ForecastTimelineSupportTests {
 
         let segments = ForecastStatusSegment.segments(for: items)
         let ten = try date(hour: 10)
-        let thirteen = try date(hour: 13)
+        let eleven = try date(hour: 11)
+        let twelve = try date(hour: 12)
 
-        #expect(segments.count == 1)
-        #expect(segments[0].start == ten)
-        #expect(segments[0].end == thirteen)
-        #expect(segments[0].status == .open)
+        try #require(segments.count == 3)
+        #expect(segments.first?.start == ten)
+        #expect(segments[1].start == eleven)
+        #expect(segments[1].end == twelve)
+        #expect(segments[1].status == .keepClosed)
     }
 
     @Test
@@ -193,7 +206,8 @@ struct ForecastTimelineSupportTests {
             status: status,
             reasons: reasons,
             unit: .fahrenheit,
-            temperatureSource: .actual
+            temperatureSource: .actual,
+            isObservation: false
         )
     }
 

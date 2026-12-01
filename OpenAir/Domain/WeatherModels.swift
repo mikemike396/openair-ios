@@ -7,10 +7,46 @@ struct WeatherSnapshot: Codable, Sendable, Equatable {
     let fetchedAt: Date
     let current: HourlyWeather
     let hourly: [HourlyWeather]
+    let timeZoneIdentifier: String?
+    let dailyPrecipitation: [DailyPrecipitation]?
+
+    init(
+        locationName: String,
+        coordinate: Coordinate,
+        fetchedAt: Date,
+        current: HourlyWeather,
+        hourly: [HourlyWeather],
+        timeZoneIdentifier: String? = nil,
+        dailyPrecipitation: [DailyPrecipitation]? = nil
+    ) {
+        self.locationName = locationName
+        self.coordinate = coordinate
+        self.fetchedAt = fetchedAt
+        self.current = current
+        self.hourly = hourly
+        self.timeZoneIdentifier = timeZoneIdentifier
+        self.dailyPrecipitation = dailyPrecipitation
+    }
+
+    var forecastTimeZone: TimeZone? {
+        timeZoneIdentifier.flatMap(TimeZone.init(identifier:))
+    }
+
+    func dailyPrecipitationInches(for date: Date) -> Double? {
+        guard let forecastTimeZone else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = forecastTimeZone
+        return dailyPrecipitation?.first { calendar.isDate($0.date, inSameDayAs: date) }?.amountInches
+    }
 
     var isStale: Bool {
         Date.now.timeIntervalSince(fetchedAt) > .staleCacheInterval
     }
+}
+
+struct DailyPrecipitation: Codable, Sendable, Equatable {
+    let date: Date
+    let amountInches: Double
 }
 
 struct Coordinate: Codable, Sendable, Equatable {
@@ -38,6 +74,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
     let apparentTemperatureFahrenheit: Double
     let dewPointFahrenheit: Double
     let precipitationChance: Double
+    let precipitationAmountInches: Double?
     let isPrecipitating: Bool
     let isThunderstorm: Bool
     let windMPH: Double
@@ -61,6 +98,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
         apparentTemperatureFahrenheit: Double? = nil,
         dewPointFahrenheit: Double,
         precipitationChance: Double,
+        precipitationAmountInches: Double? = nil,
         isPrecipitating: Bool,
         isThunderstorm: Bool,
         windMPH: Double,
@@ -72,6 +110,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
         self.apparentTemperatureFahrenheit = apparentTemperatureFahrenheit ?? temperatureFahrenheit
         self.dewPointFahrenheit = dewPointFahrenheit
         self.precipitationChance = precipitationChance
+        self.precipitationAmountInches = precipitationAmountInches
         self.isPrecipitating = isPrecipitating
         self.isThunderstorm = isThunderstorm
         self.windMPH = windMPH
@@ -85,6 +124,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
         case apparentTemperatureFahrenheit
         case dewPointFahrenheit
         case precipitationChance
+        case precipitationAmountInches
         case isPrecipitating
         case isThunderstorm
         case windMPH
@@ -101,6 +141,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
             apparentTemperatureFahrenheit: try container.decodeIfPresent(Double.self, forKey: .apparentTemperatureFahrenheit),
             dewPointFahrenheit: try container.decode(Double.self, forKey: .dewPointFahrenheit),
             precipitationChance: try container.decode(Double.self, forKey: .precipitationChance),
+            precipitationAmountInches: try container.decodeIfPresent(Double.self, forKey: .precipitationAmountInches),
             isPrecipitating: try container.decode(Bool.self, forKey: .isPrecipitating),
             isThunderstorm: try container.decode(Bool.self, forKey: .isThunderstorm),
             windMPH: try container.decode(Double.self, forKey: .windMPH),
@@ -113,7 +154,14 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
 struct SavedPlace: Codable, Sendable, Equatable, Identifiable {
     let name: String
     let coordinate: Coordinate
+    let timeZoneIdentifier: String?
     var id: String { "\(coordinate.latitude),\(coordinate.longitude)" }
+
+    init(name: String, coordinate: Coordinate, timeZoneIdentifier: String? = nil) {
+        self.name = name
+        self.coordinate = coordinate
+        self.timeZoneIdentifier = timeZoneIdentifier
+    }
 }
 
 enum TemperatureUnit: String, Codable, CaseIterable, Identifiable, Sendable {

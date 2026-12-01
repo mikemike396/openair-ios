@@ -15,6 +15,7 @@ final class DefaultNoOpUserPreferenceStore: UserPreferenceStoring {
     var recommendationStabilization: RecommendationStabilizationState? = nil
     var preferences: ComfortPreferences = .init()
     var forecastRange: ForecastRange = .tenDays
+    var forecastReadings: Set<ForecastMetric>? = nil
     var reviewSignificantEventCount: Int = 0
     var lastReviewRequestAttemptAt: Date? = nil
 }
