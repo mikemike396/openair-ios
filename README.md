@@ -13,10 +13,10 @@ OpenAir is a SwiftUI app for iOS 26 and later that recommends when outdoor tempe
 ## Screenshots
 
 <p>
-  <img src="project-resources/screenshots/v3/01_open_now.png" alt="OpenAir dashboard showing current window recommendation" width="300" />
-  <img src="project-resources/screenshots/v3/02_48_hour_outlook.png" alt="OpenAir forecast showing 48-hour window outlook" width="300" />
-  <img src="project-resources/screenshots/v3/03_hourly_details.png" alt="OpenAir showing hourly detail" width="300" />
-  <img src="project-resources/screenshots/v3/04_custom_comfort.png" alt="OpenAir custom comfort settings" width="300" />
+  <img src="project-resources/screenshots/v4/iphone-large/01_open_now.png" alt="OpenAir dashboard showing current window recommendation" width="300" />
+  <img src="project-resources/screenshots/v4/iphone-large/02_48_hour_outlook.png" alt="OpenAir 48-hour forecast with window recommendations, hourly precipitation amounts, and precipitation totals" width="300" />
+  <img src="project-resources/screenshots/v4/iphone-large/03_hourly_details.png" alt="OpenAir showing hourly detail" width="300" />
+  <img src="project-resources/screenshots/v4/iphone-large/04_custom_comfort.png" alt="OpenAir custom comfort settings" width="300" />
 </p>
 
 ## Features
@@ -24,6 +24,7 @@ OpenAir is a SwiftUI app for iOS 26 and later that recommends when outdoor tempe
 - Window open/close recommendations based on outdoor conditions.
 - Dew point aware comfort checks.
 - Rain and wind safety checks.
+- Forecast charts for hourly precipitation chance and amount, with totals for the selected day and forecast range.
 - Local alerts when conditions change.
 - Demo weather mode for unsigned simulator builds.
 
