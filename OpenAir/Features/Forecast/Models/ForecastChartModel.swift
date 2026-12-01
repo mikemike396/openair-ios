@@ -145,12 +145,10 @@ enum ForecastPrecipitationUnit {
     }
 }
 
-struct ForecastPrecipitationInterval: Identifiable {
+struct ForecastPrecipitationInterval {
     let start: Date
     let end: Date
     let inches: Double
-
-    var id: Date { start }
 
     func contains(_ date: Date) -> Bool { start <= date && date < end }
 }
@@ -231,7 +229,9 @@ struct ForecastPlot: Identifiable {
     let yDomain: ClosedRange<Double>
     let ticks: [Double]
     let hourlyAmounts: [ForecastPrecipitationInterval]
-    let wetStretches: [ForecastPrecipitationInterval]
+    let amountPoints: [Point]
+    let amountValues: [Double]
+    let amountScaleMaximum: Double
     let rangePrecipitationTotalInches: Double?
     let showsAmounts: Bool
     let precipitationUnit: ForecastPrecipitationUnit
@@ -258,9 +258,11 @@ struct ForecastPlot: Identifiable {
             }
         } : []
         self.hourlyAmounts = hourlyAmounts
+        amountPoints = Self.amountPoints(for: hourlyAmounts, unit: precipitationUnit)
+        amountValues = Set(hourlyAmounts.map(\.inches)).sorted()
+        amountScaleMaximum = Self.amountScaleMaximum(for: hourlyAmounts, unit: precipitationUnit)
         rangePrecipitationTotalInches = hourlyAmounts.isEmpty ? nil : hourlyAmounts.reduce(0) { $0 + $1.inches }
         let showsChance = metrics.contains(.precipitationChance)
-        wetStretches = showsChance ? Self.wetStretches(in: hourlyAmounts) : []
         series = metrics.filter { $0 != .precipitationAmount }.map { metric in
             var points: [Point] = []
             var seriesID = 0
@@ -293,7 +295,7 @@ struct ForecastPlot: Identifiable {
             yDomain = bottom...top
             ticks = Array(stride(from: bottom, through: top, by: step))
         case .precipitation:
-            let top = showsChance ? 1 : Self.amountScaleMaximum(for: hourlyAmounts, unit: precipitationUnit)
+            let top = showsChance ? 1 : amountScaleMaximum
             yDomain = 0...top
             ticks = [0, top / 2, top]
         case .wind:
@@ -304,10 +306,9 @@ struct ForecastPlot: Identifiable {
         }
     }
 
-    var showsChart: Bool { !series.isEmpty || hourlyAmounts.contains { $0.inches > 0 } }
+    var showsChart: Bool { !series.isEmpty || hasAccumulation }
     var showsChance: Bool { series.contains { $0.metric == .precipitationChance } }
-    var showsAmountBars: Bool { showsAmounts && !showsChance }
-    var wetStretchScaleMaximum: Double { Self.amountScaleMaximum(for: wetStretches, unit: precipitationUnit) }
+    var hasAccumulation: Bool { (amountValues.last ?? 0) > 0 }
 
     private static func amountScaleMaximum(
         for intervals: [ForecastPrecipitationInterval],
@@ -317,20 +318,20 @@ struct ForecastPlot: Identifiable {
         return roundedUp(max(unit.converted(fromInches: maximumInches), unit.minimumScaleMaximum))
     }
 
-    private static func wetStretches(in hourlyAmounts: [ForecastPrecipitationInterval]) -> [ForecastPrecipitationInterval] {
-        var stretches: [ForecastPrecipitationInterval] = []
-        for hour in hourlyAmounts where hour.inches > 0 {
-            if let previous = stretches.last, previous.end == hour.start {
-                stretches[stretches.count - 1] = ForecastPrecipitationInterval(
-                    start: previous.start,
-                    end: hour.end,
-                    inches: previous.inches + hour.inches
-                )
-            } else {
-                stretches.append(hour)
+    private static func amountPoints(for hourlyAmounts: [ForecastPrecipitationInterval], unit: ForecastPrecipitationUnit) -> [Point] {
+        var points: [Point] = []
+        var seriesID = 0
+        for (index, hour) in hourlyAmounts.enumerated() {
+            let value = unit.converted(fromInches: hour.inches)
+            points.append(Point(date: hour.start, value: value, seriesID: seriesID))
+            let next = index + 1
+            if next == hourlyAmounts.count || hourlyAmounts[next].start != hour.end {
+                // Finish the last hour before a gap instead of connecting across missing data.
+                points.append(Point(date: hour.end, value: value, seriesID: seriesID))
+                seriesID += 1
             }
         }
-        return stretches
+        return points
     }
 
     func label(for tick: Double) -> String {

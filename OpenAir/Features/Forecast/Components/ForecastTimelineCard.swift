@@ -5,16 +5,21 @@ struct ForecastTimelineCard: View {
     let chartData: ForecastChartData
     let precipitationUnit: ForecastPrecipitationUnit
     let initialSelectedDate: Date?
-    let rangeTitle: String
+    let range: ForecastRange
+
+    @Environment(\.calendar) private var calendar
 
     var body: some View {
+        let dailyTotals = chartData.metrics.contains(.precipitationAmount)
+            ? DailyPrecipitationLabels(snapshot: snapshot, items: chartData.items, calendar: calendar, unit: precipitationUnit)
+            : nil
         WeatherCard {
             Content(
-                snapshot: snapshot,
                 chartData: chartData,
                 precipitationUnit: precipitationUnit,
+                dailyTotals: dailyTotals,
                 initialSelectedDate: initialSelectedDate,
-                rangeTitle: rangeTitle
+                range: range
             )
         }
         .transformAnchorPreference(key: ForecastSelectionPreference.self, value: .bounds) { selection, bounds in
@@ -24,10 +29,10 @@ struct ForecastTimelineCard: View {
 }
 
 private struct Content: View {
-    let snapshot: WeatherSnapshot
     let chartData: ForecastChartData
     let precipitationUnit: ForecastPrecipitationUnit
-    let rangeTitle: String
+    let dailyTotals: DailyPrecipitationLabels?
+    let range: ForecastRange
     @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption2) private var axisLabelWidth = 42
@@ -35,16 +40,16 @@ private struct Content: View {
     @State private var selectedDate: Date?
 
     init(
-        snapshot: WeatherSnapshot,
         chartData: ForecastChartData,
         precipitationUnit: ForecastPrecipitationUnit,
+        dailyTotals: DailyPrecipitationLabels?,
         initialSelectedDate: Date?,
-        rangeTitle: String
+        range: ForecastRange
     ) {
-        self.snapshot = snapshot
         self.chartData = chartData
         self.precipitationUnit = precipitationUnit
-        self.rangeTitle = rangeTitle
+        self.dailyTotals = dailyTotals
+        self.range = range
         _selectedDate = State(initialValue: chartData.nearestItem(to: initialSelectedDate ?? .now)?.date)
     }
 
@@ -58,7 +63,7 @@ private struct Content: View {
 
         VStack(alignment: .leading, spacing: 15) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(rangeTitle) outlook")
+                Text("\(range.title) outlook")
                     .font(.title3.bold())
                 Text(dateRangeText)
                     .font(.subheadline)
@@ -67,13 +72,13 @@ private struct Content: View {
             .accessibilityAddTraits(.isHeader)
 
             if chartData.items.count > 1, let selectedItem {
+                let dailyTotal = dailyTotals?.label(for: selectedItem.date)
                 SelectionReadout(
-                    snapshot: snapshot,
                     item: selectedItem,
                     reasonTexts: chartData.selectionReasonTexts,
                     metrics: chartData.metrics,
-                    calendar: calendar,
-                    precipitationUnit: precipitationUnit
+                    precipitationUnit: precipitationUnit,
+                    dailyTotal: dailyTotal
                 )
                 .anchorPreference(key: ForecastSelectionPreference.self, value: .bounds) { bounds in
                     ForecastSelectionPreference.Value(readout: .init(
@@ -98,8 +103,10 @@ private struct Content: View {
                     VStack(alignment: .leading, spacing: isFirstChart ? 15 : 4) {
                         ForecastPlotView(
                             plot: plot,
+                            range: range,
                             selectedItem: selectedItem,
                             selectedDate: $selectedDate,
+                            dailyTotalText: plot.showsAmounts ? dailyTotal?.text : nil,
                             xDomain: chartData.xDomain,
                             axes: axes
                         )
@@ -109,6 +116,11 @@ private struct Content: View {
                             windowRecommendations(for: selectedItem)
                         } else if plot.showsChart {
                             dayAxis
+                        }
+
+                        if plot.showsAmounts, let dailyTotal {
+                            dailyTotal
+                                .accessibilityHidden(true)
                         }
                     }
                 }
@@ -201,12 +213,11 @@ private struct Content: View {
 }
 
 private struct SelectionReadout: View {
-    let snapshot: WeatherSnapshot
     let item: ForecastTimelineItem
     let reasonTexts: [String]
     let metrics: [ForecastMetric]
-    let calendar: Calendar
     let precipitationUnit: ForecastPrecipitationUnit
+    let dailyTotal: DailyPrecipitationLabel?
 
     @ScaledMetric(relativeTo: .caption2) private var metricWidth = 125
 
@@ -224,11 +235,7 @@ private struct SelectionReadout: View {
             .hidden()
             .accessibilityHidden(true)
             VStack(alignment: .leading) {
-                if metrics.contains(.precipitationAmount) {
-                    Text(dailyTotalText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                dailyTotal
             }
         }
         .monospacedDigit()
@@ -278,25 +285,66 @@ private struct SelectionReadout: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    private var dailyTotalText: String {
-        guard let timeZone = snapshot.forecastTimeZone,
-              let inches = snapshot.dailyPrecipitationInches(for: item.date) else {
-            return String(localized: "Daily precip total unavailable")
+private struct DailyPrecipitationLabels {
+    private static let unavailable = String(localized: "Daily precip total unavailable")
+    private let labelsByHour: [Date: String]
+    private let possibleTexts: [String]
+
+    init(snapshot: WeatherSnapshot, items: [ForecastTimelineItem], calendar: Calendar, unit: ForecastPrecipitationUnit) {
+        guard let timeZone = snapshot.forecastTimeZone else {
+            labelsByHour = [:]
+            possibleTexts = [Self.unavailable]
+            return
         }
-        let style = Date.FormatStyle(calendar: calendar, timeZone: timeZone).weekday(.abbreviated)
-        let day = item.date.formatted(style)
-        let amount = precipitationUnit.formatted(inches: inches)
+
         var forecastCalendar = calendar
         forecastCalendar.timeZone = timeZone
+        let style = Date.FormatStyle(calendar: calendar, timeZone: timeZone).weekday(.abbreviated)
         let dayComponents: Set<Calendar.Component> = [.year, .month, .day]
-        let forecastDay = forecastCalendar.dateComponents(dayComponents, from: item.date)
-        let deviceDay = calendar.dateComponents(dayComponents, from: item.date)
-        if forecastDay != deviceDay {
-            let zone = timeZone.abbreviation(for: item.date) ?? timeZone.identifier
-            return String(localized: "\(day) precip total (\(zone)): \(amount)")
+
+        labelsByHour = items.reduce(into: [:]) { labels, item in
+            let date = item.date
+            guard let inches = snapshot.dailyPrecipitationInches(for: date) else {
+                labels[date] = Self.unavailable
+                return
+            }
+            let day = date.formatted(style)
+            let amount = unit.formatted(inches: inches)
+            if forecastCalendar.dateComponents(dayComponents, from: date) != calendar.dateComponents(dayComponents, from: date) {
+                let zone = timeZone.abbreviation(for: date) ?? timeZone.identifier
+                labels[date] = String(localized: "\(day) precip total (\(zone)): \(amount)")
+            } else {
+                labels[date] = String(localized: "\(day) precip total: \(amount)")
+            }
         }
-        return String(localized: "\(day) precip total: \(amount)")
+        possibleTexts = Set(labelsByHour.values).sorted()
+    }
+
+    func label(for date: Date) -> DailyPrecipitationLabel {
+        DailyPrecipitationLabel(text: labelsByHour[date] ?? Self.unavailable, possibleTexts: possibleTexts)
+    }
+}
+
+private struct DailyPrecipitationLabel: View {
+    let text: String
+    let possibleTexts: [String]
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            // Reserve the same height when a date or time zone label wraps.
+            ForEach(possibleTexts, id: \.self) { candidate in
+                Text(candidate)
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+        }
+        .font(.caption)
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

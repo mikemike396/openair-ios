@@ -10,8 +10,10 @@ struct ForecastAxisMetrics {
 
 struct ForecastPlotView: View {
     let plot: ForecastPlot
+    let range: ForecastRange
     let selectedItem: ForecastTimelineItem?
     @Binding var selectedDate: Date?
+    let dailyTotalText: String?
     let xDomain: ClosedRange<Date>
     let axes: ForecastAxisMetrics
 
@@ -21,15 +23,10 @@ struct ForecastPlotView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            chartHeader(rangeTotal: plot.showsAmountBars ? rangeTotalText : nil) {
-                legend
-            }
-
-            if plot.showsAmountBars {
-                precipitationAmountNote
-            }
-
-            if plot.showsChart {
+            if !plot.series.isEmpty {
+                chartHeader(rangeTotal: nil) {
+                    legend
+                }
                 HStack(spacing: 0) {
                     axisLabels(ticks: plot.ticks, domain: plot.yDomain, format: plot.label(for:))
                     chart
@@ -37,9 +34,9 @@ struct ForecastPlotView: View {
                 .frame(height: plotHeight)
             }
 
-            if plot.showsChance && plot.showsAmounts {
-                wetStretchAmountRow
-                    .padding(.top, 6)
+            if plot.showsAmounts {
+                hourlyAmountRow
+                    .padding(.top, plot.showsChance ? 6 : 0)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -55,14 +52,12 @@ struct ForecastPlotView: View {
             return "\(series.title), \(value)"
         }
         if plot.showsAmounts {
-            let amount = plot.hourlyAmounts.first { $0.contains(selectedItem.date) }
-            let value = amount.map { plot.precipitationUnit.formatted(inches: $0.inches) }
+            let value = selectedAmount.map { plot.precipitationUnit.formatted(inches: $0.inches) }
                 ?? String(localized: "Unavailable")
             values.append(String(localized: "Hourly amount, \(value)"))
         }
-        if let stretch = selectedWetStretch {
-            let value = plot.precipitationUnit.formatted(inches: stretch.inches)
-            values.append(String(localized: "Precipitation total for this wet period, \(value)"))
+        if let dailyTotalText {
+            values.append(dailyTotalText)
         }
         if let rangeTotalText {
             values.append(rangeTotalText)
@@ -73,7 +68,7 @@ struct ForecastPlotView: View {
     private var rangeTotalText: String? {
         guard let inches = plot.rangePrecipitationTotalInches else { return nil }
         let amount = plot.precipitationUnit.formatted(inches: inches)
-        return String(localized: "Range total: \(amount)")
+        return range.precipitationTotalLabel(amount)
     }
 
     @ViewBuilder
@@ -112,22 +107,13 @@ struct ForecastPlotView: View {
         .font(.caption.weight(.semibold))
     }
 
-    private var selectedWetStretch: ForecastPrecipitationInterval? {
+    private var selectedAmount: ForecastPrecipitationInterval? {
         guard let selectedItem else { return nil }
-        return plot.wetStretches.first { $0.contains(selectedItem.date) }
+        return plot.hourlyAmounts.first { $0.contains(selectedItem.date) }
     }
 
     @ViewBuilder
     private var legend: some View {
-        if plot.showsAmountBars {
-            HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(ForecastMetric.precipitationAmount.color.opacity(0.65))
-                    .frame(width: 11, height: 8)
-                Text("Amount")
-                    .font(.caption.weight(.semibold))
-            }
-        }
         ForEach(plot.series) { series in
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Path { path in
@@ -146,12 +132,6 @@ struct ForecastPlotView: View {
     private var chart: some View {
         timelineChart(yDomain: plot.yDomain) {
             gridLines(at: plot.ticks)
-
-            if plot.showsAmountBars {
-                ForEach(plot.hourlyAmounts.filter { $0.inches > 0 }) { bar in
-                    amountBar(bar)
-                }
-            }
 
             ForEach(plot.series) { series in
                 let metric = series.metric
@@ -189,42 +169,49 @@ struct ForecastPlotView: View {
         }
     }
 
-    private var wetStretchAmountRow: some View {
-        let selectedStretchID = selectedWetStretch?.id
-        let maximum = plot.wetStretchScaleMaximum
+    private var hourlyAmountRow: some View {
+        let selectedInches = selectedAmount?.inches
+        let maximum = plot.amountScaleMaximum
         let domain = 0...maximum
         let ticks = [0, maximum]
+        let color = ForecastMetric.precipitationAmount.color
 
         return VStack(alignment: .leading, spacing: 4) {
             chartHeader(rangeTotal: rangeTotalText) {
                 // Measure all headings so scrubbing cannot switch the header between one and two rows.
                 ZStack(alignment: .topLeading) {
                     Text("Amount")
-                        .opacity(selectedStretchID == nil ? 1 : 0)
-                    ForEach(plot.wetStretches) { stretch in
-                        let amount = plot.precipitationUnit.formatted(inches: stretch.inches)
+                        .opacity(selectedInches == nil ? 1 : 0)
+                    ForEach(plot.amountValues, id: \.self) { inches in
+                        let amount = plot.precipitationUnit.formatted(inches: inches)
                         Text("Amount · \(amount)")
-                            .opacity(stretch.id == selectedStretchID ? 1 : 0)
+                            .opacity(inches == selectedInches ? 1 : 0)
                     }
                 }
                 .monospacedDigit()
             }
 
-            if !plot.wetStretches.isEmpty {
+            if plot.hasAccumulation {
                 HStack(spacing: 0) {
                     axisLabels(ticks: ticks, domain: domain, format: plot.precipitationUnit.axisLabel)
-                    timelineChart(yDomain: domain, selectsWetStretches: true) {
+                    timelineChart(yDomain: domain, selectsHourlyAmounts: true) {
                         gridLines(at: ticks)
-                        ForEach(plot.wetStretches) { stretch in
-                            amountBar(stretch)
-                            // Keep trace amounts visible even when their bar is less than a pixel high.
-                            RuleMark(
-                                xStart: .value("Start", stretch.start),
-                                xEnd: .value("End", stretch.end),
-                                y: .value("Zero", 0.0)
+                        ForEach(plot.amountPoints) { point in
+                            let time = PlottableValue.value("Time", point.date)
+                            let depth = PlottableValue.value(ForecastMetric.precipitationAmountTitle, point.value)
+                            let series = PlottableValue.value("Series", point.seriesID)
+                            AreaMark(
+                                x: time,
+                                yStart: .value("Zero", 0.0),
+                                yEnd: depth,
+                                series: series
                             )
-                            .foregroundStyle(ForecastMetric.precipitationAmount.color)
-                            .lineStyle(.init(lineWidth: 1))
+                            .interpolationMethod(.stepEnd)
+                            .foregroundStyle(color.opacity(0.35))
+                            LineMark(x: time, y: depth, series: series)
+                                .interpolationMethod(.stepEnd)
+                                .foregroundStyle(color)
+                                .lineStyle(.init(lineWidth: 1.5))
                         }
                         selectionRule
                     }
@@ -234,18 +221,6 @@ struct ForecastPlotView: View {
                 precipitationAmountNote
             }
         }
-    }
-
-    private func amountBar(_ interval: ForecastPrecipitationInterval) -> some ChartContent {
-        RectangleMark(
-            xStart: .value("Start", max(interval.start, xDomain.lowerBound)),
-            xEnd: .value("End", min(interval.end, xDomain.upperBound)),
-            yStart: .value("Zero", 0.0),
-            yEnd: .value(ForecastMetric.precipitationAmountTitle, plot.precipitationUnit.converted(fromInches: interval.inches))
-        )
-        .foregroundStyle(ForecastMetric.precipitationAmount.color.opacity(
-            selectedItem.map { interval.contains($0.date) } == true ? 0.90 : 0.60
-        ))
     }
 
     private func gridLines(at ticks: [Double]) -> some ChartContent {
@@ -266,7 +241,7 @@ struct ForecastPlotView: View {
 
     private func timelineChart<Content: ChartContent>(
         yDomain: ClosedRange<Double>,
-        selectsWetStretches: Bool = false,
+        selectsHourlyAmounts: Bool = false,
         @ChartContentBuilder content: () -> Content
     ) -> some View {
         Chart(content: content)
@@ -280,8 +255,8 @@ struct ForecastPlotView: View {
                         let frame = geometry[plotFrame]
                         ForecastTimelineScrubber { x, _ in
                             guard let date = chart.value(atX: x, as: Date.self) else { return }
-                            if selectsWetStretches, let stretch = plot.wetStretches.first(where: { $0.contains(date) }) {
-                                selectedDate = min(date, stretch.end.addingTimeInterval(-3600))
+                            if selectsHourlyAmounts, let hour = plot.hourlyAmounts.first(where: { $0.contains(date) }) {
+                                selectedDate = hour.start
                             } else {
                                 selectedDate = date
                             }

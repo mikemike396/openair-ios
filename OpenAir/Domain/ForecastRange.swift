@@ -28,4 +28,14 @@ enum ForecastRange: String, CaseIterable, Codable, Identifiable, Sendable {
         case .tenDays: "10 days"
         }
     }
+
+    func precipitationTotalLabel(_ amount: String) -> String {
+        switch self {
+        case .oneDay: String(localized: "24-hour total: \(amount)")
+        case .twoDays: String(localized: "2-day total: \(amount)")
+        case .fiveDays: String(localized: "5-day total: \(amount)")
+        case .sevenDays: String(localized: "7-day total: \(amount)")
+        case .tenDays: String(localized: "10-day total: \(amount)")
+        }
+    }
 }

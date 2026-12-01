@@ -35,7 +35,7 @@ struct ForecastView: View {
                     ),
                     precipitationUnit: precipitationUnit,
                     initialSelectedDate: initialSelectedDate,
-                    rangeTitle: forecastRange.title
+                    range: forecastRange
                 )
                 HourlyDetailsCard(
                     items: items,
