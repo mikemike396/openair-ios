@@ -230,7 +230,8 @@ struct ForecastPlot: Identifiable {
     let ticks: [Double]
     let hourlyAmounts: [ForecastPrecipitationInterval]
     let amountPoints: [Point]
-    let amountValues: [Double]
+    let amountSizingLabels: [String]
+    let hasAccumulation: Bool
     let amountScaleMaximum: Double
     let rangePrecipitationTotalInches: Double?
     let showsAmounts: Bool
@@ -259,7 +260,9 @@ struct ForecastPlot: Identifiable {
         } : []
         self.hourlyAmounts = hourlyAmounts
         amountPoints = Self.amountPoints(for: hourlyAmounts, unit: precipitationUnit)
-        amountValues = Set(hourlyAmounts.map(\.inches)).sorted()
+        let amountValues = Set(hourlyAmounts.map(\.inches))
+        amountSizingLabels = Set(amountValues.map(precipitationUnit.formatted(inches:))).sorted()
+        hasAccumulation = amountValues.contains { $0 > 0 }
         amountScaleMaximum = Self.amountScaleMaximum(for: hourlyAmounts, unit: precipitationUnit)
         rangePrecipitationTotalInches = hourlyAmounts.isEmpty ? nil : hourlyAmounts.reduce(0) { $0 + $1.inches }
         let showsChance = metrics.contains(.precipitationChance)
@@ -308,7 +311,6 @@ struct ForecastPlot: Identifiable {
 
     var showsChart: Bool { !series.isEmpty || hasAccumulation }
     var showsChance: Bool { series.contains { $0.metric == .precipitationChance } }
-    var hasAccumulation: Bool { (amountValues.last ?? 0) > 0 }
 
     private static func amountScaleMaximum(
         for intervals: [ForecastPrecipitationInterval],

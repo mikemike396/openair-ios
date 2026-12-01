@@ -105,7 +105,7 @@ private struct Content: View {
                             plot: plot,
                             range: range,
                             selectedItem: selectedItem,
-                            selectedDate: $selectedDate,
+                            selectDate: selectHour,
                             dailyTotalText: plot.showsAmounts ? dailyTotal?.text : nil,
                             xDomain: chartData.xDomain,
                             axes: axes
@@ -158,7 +158,7 @@ private struct Content: View {
                     calendar: calendar,
                     axes: axes,
                     selectedItem: selectedItem,
-                    selectedDate: $selectedDate,
+                    selectDate: selectHour,
                     adjustSelection: adjustSelection
                 )
             }
@@ -174,6 +174,11 @@ private struct Content: View {
         guard let first = chartData.items.first?.date, let last = chartData.items.last?.date else { return "" }
         let style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
         return "\(first.formatted(style)) – \(last.formatted(style))"
+    }
+
+    private func selectHour(at date: Date) {
+        guard let hour = chartData.nearestItem(to: date)?.date, hour != selectedDate else { return }
+        selectedDate = hour
     }
 
     private func adjustSelection(_ direction: AccessibilityAdjustmentDirection) {

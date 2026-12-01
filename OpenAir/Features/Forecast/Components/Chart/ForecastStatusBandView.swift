@@ -6,7 +6,7 @@ struct ForecastStatusBandView: View {
     let calendar: Calendar
     let axes: ForecastAxisMetrics
     let selectedItem: ForecastTimelineItem?
-    @Binding var selectedDate: Date?
+    let selectDate: (Date) -> Void
     let adjustSelection: (AccessibilityAdjustmentDirection) -> Void
 
     var body: some View {
@@ -43,7 +43,7 @@ struct ForecastStatusBandView: View {
             .overlay {
                 ForecastTimelineScrubber { x, width in
                     let duration = xDomain.upperBound.timeIntervalSince(xDomain.lowerBound)
-                    selectedDate = xDomain.lowerBound.addingTimeInterval(duration * x / width)
+                    selectDate(xDomain.lowerBound.addingTimeInterval(duration * x / width))
                 }
             }
         }

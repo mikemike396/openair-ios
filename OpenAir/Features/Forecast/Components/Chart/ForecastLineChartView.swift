@@ -12,7 +12,7 @@ struct ForecastPlotView: View {
     let plot: ForecastPlot
     let range: ForecastRange
     let selectedItem: ForecastTimelineItem?
-    @Binding var selectedDate: Date?
+    let selectDate: (Date) -> Void
     let dailyTotalText: String?
     let xDomain: ClosedRange<Date>
     let axes: ForecastAxisMetrics
@@ -51,8 +51,7 @@ struct ForecastPlotView: View {
             return "\(series.title), \(value)"
         }
         if plot.showsAmounts {
-            let value = selectedAmount.map { plot.precipitationUnit.formatted(inches: $0.inches) }
-                ?? String(localized: "Unavailable")
+            let value = selectedReading(for: .precipitationAmount) ?? String(localized: "Unavailable")
             values.append(String(localized: "Hourly amount, \(value)"))
         }
         if let dailyTotalText {
@@ -104,11 +103,6 @@ struct ForecastPlotView: View {
             }
         }
         .font(.caption.weight(.semibold))
-    }
-
-    private var selectedAmount: ForecastPrecipitationInterval? {
-        guard let selectedItem else { return nil }
-        return plot.hourlyAmounts.first { $0.contains(selectedItem.date) }
     }
 
     private func selectedReading(for metric: ForecastMetric) -> String? {
@@ -195,7 +189,7 @@ struct ForecastPlotView: View {
     }
 
     private var hourlyAmountRow: some View {
-        let amount = selectedAmount.map { plot.precipitationUnit.formatted(inches: $0.inches) }
+        let amount = selectedReading(for: .precipitationAmount)
         let maximum = plot.amountScaleMaximum
         let domain = 0...maximum
         let ticks = [0, maximum]
@@ -206,7 +200,7 @@ struct ForecastPlotView: View {
                 readingLabel(
                     String(localized: "Amount"),
                     value: amount,
-                    sizingValues: plot.amountValues.map(plot.precipitationUnit.formatted(inches:))
+                    sizingValues: plot.amountSizingLabels
                 )
             }
 
@@ -275,9 +269,9 @@ struct ForecastPlotView: View {
                         ForecastTimelineScrubber { x, _ in
                             guard let date = chart.value(atX: x, as: Date.self) else { return }
                             if selectsHourlyAmounts, let hour = plot.hourlyAmounts.first(where: { $0.contains(date) }) {
-                                selectedDate = hour.start
+                                selectDate(hour.start)
                             } else {
-                                selectedDate = date
+                                selectDate(date)
                             }
                         }
                         .frame(width: frame.width, height: frame.height)
