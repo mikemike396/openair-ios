@@ -74,6 +74,7 @@ struct DashboardView: View {
                     }
                     NavigationLink {
                         ForecastView(
+                            snapshot: snapshot,
                             plan: plan,
                             preferences: preferences.preferences,
                             forecastRange: Binding(
@@ -87,6 +88,7 @@ struct DashboardView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the 10-day forecast")
                     HourlyList(
+                        snapshot: snapshot,
                         plan: plan,
                         preferences: preferences.preferences,
                         forecastRange: Binding(
@@ -96,6 +98,7 @@ struct DashboardView: View {
                     )
                     NavigationLink {
                         ForecastView(
+                            snapshot: snapshot,
                             plan: plan,
                             preferences: preferences.preferences,
                             forecastRange: Binding(

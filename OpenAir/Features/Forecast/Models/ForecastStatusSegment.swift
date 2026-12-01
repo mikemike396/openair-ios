@@ -4,48 +4,22 @@ struct ForecastStatusSegment: Identifiable, Equatable {
     let start: Date
     let end: Date
     let status: RecommendationStatus
-    let reasons: [RecommendationReason]
 
     var id: Date { start }
 
     static func segments(for items: [ForecastTimelineItem]) -> [ForecastStatusSegment] {
-        guard let first = items.first else { return [] }
-
         var segments: [ForecastStatusSegment] = []
-        var segmentStart = first.date
-        var status = first.status
-        var reasons = first.reasons
+        for (index, item) in items.enumerated() {
+            let hourEnd = item.date.addingTimeInterval(3600)
+            let end = index + 1 < items.count ? min(hourEnd, items[index + 1].date) : hourEnd
+            guard end > item.date else { continue }
 
-        for item in items.dropFirst() {
-            if item.status != status {
-                segments.append(
-                    ForecastStatusSegment(
-                        start: segmentStart,
-                        end: item.date,
-                        status: status,
-                        reasons: reasons
-                    )
-                )
-                segmentStart = item.date
-                status = item.status
-                reasons = item.reasons
+            if let previous = segments.last, previous.end == item.date, previous.status == item.status {
+                segments[segments.count - 1] = .init(start: previous.start, end: end, status: item.status)
             } else {
-                reasons.append(contentsOf: item.reasons.filter { !reasons.contains($0) })
+                segments.append(.init(start: item.date, end: end, status: item.status))
             }
         }
-
-        segments.append(
-            ForecastStatusSegment(
-                start: segmentStart,
-                end: items.dropFirst().last?.date.addingTimeInterval(60 * 60)
-                    ?? first.date.addingTimeInterval(60 * 60),
-                status: status,
-                reasons: reasons
-            )
-        )
-
-        return segments.mergingTransientStatusChanges()
+        return segments
     }
 }
-
-extension ForecastStatusSegment: RecommendationStatusInterval {}

@@ -1,64 +1,62 @@
 import SwiftUI
 
 struct ForecastTimelineCard: View {
-    private let chartData: ForecastChartData
-    let unit: TemperatureUnit
+    let snapshot: WeatherSnapshot
+    let chartData: ForecastChartData
+    let precipitationUnit: ForecastPrecipitationUnit
     let initialSelectedDate: Date?
     let rangeTitle: String
-
-    init(
-        items: [(weather: HourlyWeather, recommendation: Recommendation)],
-        unit: TemperatureUnit,
-        preferences: ComfortPreferences,
-        initialSelectedDate: Date?,
-        rangeTitle: String
-    ) {
-        self.chartData = ForecastChartData(
-            items: items,
-            unit: unit,
-            preferences: preferences
-        )
-        self.unit = unit
-        self.initialSelectedDate = initialSelectedDate
-        self.rangeTitle = rangeTitle
-    }
 
     var body: some View {
         WeatherCard {
             Content(
+                snapshot: snapshot,
                 chartData: chartData,
-                unit: unit,
+                precipitationUnit: precipitationUnit,
                 initialSelectedDate: initialSelectedDate,
                 rangeTitle: rangeTitle
             )
+        }
+        .transformAnchorPreference(key: ForecastSelectionPreference.self, value: .bounds) { selection, bounds in
+            selection.timeline = bounds
         }
     }
 }
 
 private struct Content: View {
+    let snapshot: WeatherSnapshot
     let chartData: ForecastChartData
-    let unit: TemperatureUnit
+    let precipitationUnit: ForecastPrecipitationUnit
     let rangeTitle: String
+    @Environment(\.calendar) private var calendar
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption2) private var axisLabelWidth = 42
+    @ScaledMetric(relativeTo: .caption2) private var statusLabelSize = 10
     @State private var selectedDate: Date?
 
     init(
+        snapshot: WeatherSnapshot,
         chartData: ForecastChartData,
-        unit: TemperatureUnit,
+        precipitationUnit: ForecastPrecipitationUnit,
         initialSelectedDate: Date?,
         rangeTitle: String
     ) {
+        self.snapshot = snapshot
         self.chartData = chartData
-        self.unit = unit
+        self.precipitationUnit = precipitationUnit
         self.rangeTitle = rangeTitle
-        _selectedDate = State(
-            initialValue: chartData.nearestItem(to: initialSelectedDate ?? .now)?.date
-        )
+        _selectedDate = State(initialValue: chartData.nearestItem(to: initialSelectedDate ?? .now)?.date)
+    }
+
+    private var axes: ForecastAxisMetrics {
+        ForecastAxisMetrics(labelWidth: min(axisLabelWidth, 70))
     }
 
     var body: some View {
         let selectedItem = chartData.nearestItem(to: selectedDate)
+        let firstChartID = chartData.plots.first(where: \.showsChart)?.id
 
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 15) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(rangeTitle) outlook")
                     .font(.title3.bold())
@@ -66,189 +64,226 @@ private struct Content: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
+            .accessibilityAddTraits(.isHeader)
 
-            if chartData.items.count > 1 {
-                if let selectedItem {
-                    SelectionReadout(item: selectedItem, unit: unit)
+            if chartData.items.count > 1, let selectedItem {
+                SelectionReadout(
+                    snapshot: snapshot,
+                    item: selectedItem,
+                    statusTexts: chartData.selectionStatusTexts,
+                    metrics: chartData.metrics,
+                    calendar: calendar,
+                    precipitationUnit: precipitationUnit
+                )
+                .anchorPreference(key: ForecastSelectionPreference.self, value: .bounds) { bounds in
+                    ForecastSelectionPreference.Value(readout: .init(
+                        bounds: bounds,
+                        date: selectedItem.date,
+                        status: selectedItem.status
+                    ))
                 }
 
-                LineCharts(
-                    chartData: chartData,
-                    selectedItem: selectedItem,
-                    selectedDate: $selectedDate,
-                    unit: unit
-                )
-                TimelineLegend()
+                if firstChartID == nil {
+                    windowRecommendations(for: selectedItem)
+                }
+
+                if chartData.plots.isEmpty {
+                    Text("Choose chart readings in Forecast options.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                ForEach(chartData.plots) { plot in
+                    let isFirstChart = plot.id == firstChartID
+                    VStack(alignment: .leading, spacing: isFirstChart ? 15 : 4) {
+                        ForecastPlotView(
+                            plot: plot,
+                            selectedItem: selectedItem,
+                            selectedDate: $selectedDate,
+                            xDomain: chartData.xDomain,
+                            axes: axes
+                        )
+                        .accessibilityAdjustableAction(adjustSelection)
+
+                        if isFirstChart {
+                            windowRecommendations(for: selectedItem)
+                        } else if plot.showsChart {
+                            dayAxis
+                        }
+                    }
+                }
             } else {
                 ContentUnavailableView(
                     "Forecast unavailable",
                     systemImage: "chart.xyaxis.line",
                     description: Text("Hourly weather is not available yet.")
                 )
-                .frame(minHeight: 220)
             }
         }
     }
 
-    private var dateRangeText: String {
-        guard let firstDate = chartData.items.first?.date,
-              let lastDate = chartData.items.last?.date
-        else {
-            return ""
-        }
+    private func windowRecommendations(for selectedItem: ForecastTimelineItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if dynamicTypeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { statusLabels }
+                        .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) { statusLabels }
+                }
+            }
 
-        let format = Date.FormatStyle().month(.abbreviated).day()
-        return "\(firstDate.formatted(format)) – \(lastDate.formatted(format))"
+            ZStack(alignment: .leading) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 2) { statusLabels }
+                        .lineLimit(1)
+                        .padding(.trailing, 2)
+                        .frame(width: axes.leadingInset, alignment: .leading)
+                }
+
+                ForecastStatusBandView(
+                    segments: chartData.statusSegments,
+                    xDomain: chartData.xDomain,
+                    calendar: calendar,
+                    axes: axes,
+                    selectedItem: selectedItem,
+                    selectedDate: $selectedDate,
+                    adjustSelection: adjustSelection
+                )
+            }
+            dayAxis
+        }
+    }
+
+    private var dayAxis: some View {
+        ForecastDayAxisView(xDomain: chartData.xDomain, calendar: calendar, axes: axes)
+    }
+
+    private var dateRangeText: String {
+        guard let first = chartData.items.first?.date, let last = chartData.items.last?.date else { return "" }
+        let style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
+        return "\(first.formatted(style)) – \(last.formatted(style))"
+    }
+
+    private func adjustSelection(_ direction: AccessibilityAdjustmentDirection) {
+        guard let item = chartData.nearestItem(to: selectedDate),
+              let index = chartData.items.firstIndex(where: { $0.id == item.id }) else { return }
+        let next: Int
+        switch direction {
+        case .increment: next = index + 1
+        case .decrement: next = index - 1
+        @unknown default: return
+        }
+        guard chartData.items.indices.contains(next) else { return }
+        selectedDate = chartData.items[next].date
+    }
+
+    @ViewBuilder
+    private var statusLabels: some View {
+        statusLabel("Open", accessibilityTitle: "Open window", status: .open)
+        statusLabel("Closed", accessibilityTitle: "Keep closed", status: .keepClosed)
+    }
+
+    private func statusLabel(
+        _ title: LocalizedStringKey,
+        accessibilityTitle: LocalizedStringKey,
+        status: RecommendationStatus
+    ) -> some View {
+        HStack(spacing: 2) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(status.color)
+                .frame(width: 7, height: 6)
+            Text(title)
+                .font(.system(size: statusLabelSize, weight: .medium))
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(accessibilityTitle)
+        }
     }
 }
 
 private struct SelectionReadout: View {
+    let snapshot: WeatherSnapshot
     let item: ForecastTimelineItem
-    let unit: TemperatureUnit
+    let statusTexts: [String]
+    let metrics: [ForecastMetric]
+    let calendar: Calendar
+    let precipitationUnit: ForecastPrecipitationUnit
+
+    @ScaledMetric(relativeTo: .caption2) private var metricWidth = 125
 
     var body: some View {
-        HStack(spacing: 12) {
+        let style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone)
+        VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.date, format: .dateTime.weekday().hour())
+                Text(item.date.formatted(style.weekday(.abbreviated).hour()))
                     .font(.subheadline.weight(.semibold))
-                Text(item.status.shortTitle)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(item.status.color)
+                // Keep the readout as tall as its longest reason at the current width and text size.
+                ZStack(alignment: .topLeading) {
+                    ForEach(statusTexts, id: \.self) { statusText in
+                        Text(statusText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .hidden()
+                            .accessibilityHidden(true)
+                    }
+                    Text(item.statusText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(item.status.color)
+                }
+                .font(.caption.weight(.medium))
+                if metrics.contains(.precipitationAmount) {
+                    Text(dailyTotalText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            Spacer()
-
-            Label("\(Int(item.temperature.rounded()))\(unit.symbol)", systemImage: "thermometer.medium")
-            Label {
-                Text("\(Int(item.dewPoint.rounded()))\(unit.symbol)")
-            } icon: {
-                Image(systemName: "drop")
-                    .foregroundStyle(Color(.openAirBlue))
+            if !metrics.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: metricWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
+                    ForEach(metrics) { metric in
+                        let accessibilityTitle = metric == .precipitationAmount
+                            ? String(localized: "Hourly precipitation amount")
+                            : metric.title(for: item.temperatureSource)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(metric.shortTitle(for: item.temperatureSource))
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel(accessibilityTitle)
+                            if let value = metric.formattedValue(for: item, precipitationUnit: precipitationUnit) {
+                                Text(value)
+                                    .fontWeight(.semibold)
+                            } else {
+                                Text(verbatim: "—")
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("Unavailable")
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .font(.caption2)
             }
         }
-        .font(.caption.weight(.medium))
         .monospacedDigit()
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(11)
         .panel(cornerRadius: 12)
     }
-}
 
-private struct LineCharts: View {
-    let chartData: ForecastChartData
-    let selectedItem: ForecastTimelineItem?
-    @Binding var selectedDate: Date?
-    let unit: TemperatureUnit
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForecastLineChartView(
-                data: chartData.temperature,
-                items: chartData.items,
-                selectedItem: selectedItem,
-                selectedDate: $selectedDate,
-                xDomain: chartData.xDomain,
-                unit: unit
-            )
-            .frame(height: 132)
-
-            ForecastLineChartView(
-                data: chartData.dewPoint,
-                items: chartData.items,
-                selectedItem: selectedItem,
-                selectedDate: $selectedDate,
-                xDomain: chartData.xDomain,
-                unit: unit
-            )
-            .frame(height: 132)
-
-            ForecastStatusBandView(
-                segments: chartData.statusSegments,
-                xDomain: chartData.xDomain
-            )
-            .frame(height: 16)
-
-            ForecastDayAxisView(
-                xDomain: chartData.xDomain
-            )
-            .frame(height: 20)
+    private var dailyTotalText: String {
+        guard let timeZone = snapshot.forecastTimeZone,
+              let inches = snapshot.dailyPrecipitationInches(for: item.date) else {
+            return String(localized: "Daily total unavailable")
         }
-    }
-}
-
-private struct TimelineLegend: View {
-    var body: some View {
-        ViewThatFits {
-            HStack(spacing: 14) {
-                legendItems
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                legendItems
-            }
+        let style = Date.FormatStyle(calendar: calendar, timeZone: timeZone).weekday(.abbreviated)
+        let day = item.date.formatted(style)
+        let amount = precipitationUnit.formatted(inches: inches)
+        var forecastCalendar = calendar
+        forecastCalendar.timeZone = timeZone
+        let dayComponents: Set<Calendar.Component> = [.year, .month, .day]
+        let forecastDay = forecastCalendar.dateComponents(dayComponents, from: item.date)
+        let deviceDay = calendar.dateComponents(dayComponents, from: item.date)
+        if forecastDay != deviceDay {
+            let zone = timeZone.abbreviation(for: item.date) ?? timeZone.identifier
+            return String(localized: "\(day) total (\(zone)): \(amount)")
         }
-        .font(.caption.weight(.medium))
-    }
-
-    @ViewBuilder
-    private var legendItems: some View {
-        LineLegendItem(label: "Temperature", color: .openAirAmber, lineWidth: 2)
-        LineLegendItem(label: "Dew point", color: .openAirBlue, lineWidth: 5)
-        ReferenceLegendItem(label: "Temperature comfort range", color: .openAirAmber)
-        ReferenceLegendItem(label: "Maximum dew point", color: .openAirBlue)
-        StatusLegendItem(label: "Open window", status: .open)
-        StatusLegendItem(label: "Keep closed", status: .keepClosed)
-    }
-}
-
-
-private struct LineLegendItem: View {
-    let label: String
-    let color: Color
-    let lineWidth: CGFloat
-
-    var body: some View {
-        Label {
-            Text(label)
-        } icon: {
-            Capsule()
-                .fill(color)
-                .frame(width: 22, height: lineWidth)
-        }
-        .foregroundStyle(.secondary)
-    }
-}
-
-private struct ReferenceLegendItem: View {
-    let label: String
-    let color: Color
-
-    var body: some View {
-        Label {
-            Text(label)
-        } icon: {
-            Capsule()
-                .stroke(
-                    color.opacity(0.65),
-                    style: StrokeStyle(lineWidth: 1.25, dash: [4, 3])
-                )
-                .frame(width: 22, height: 2)
-        }
-        .foregroundStyle(.secondary)
-    }
-}
-
-private struct StatusLegendItem: View {
-    let label: String
-    let status: RecommendationStatus
-
-    var body: some View {
-        Label {
-            Text(label)
-        } icon: {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(status.color)
-                .frame(width: 18, height: 10)
-        }
-        .foregroundStyle(.secondary)
+        return String(localized: "\(day) total: \(amount)")
     }
 }

@@ -3,18 +3,14 @@ import Testing
 
 @Suite
 struct ForecastReferenceLineTests {
-    @Test
-    func temperatureReferencesUseConfiguredMinimumAndMaximum() {
+    @Test(arguments: [TemperatureEvaluationSource.actual, .feelsLike])
+    func temperatureReferencesApplyToEitherPreset(source: TemperatureEvaluationSource) {
         var preferences = ComfortPreferences()
         preferences.idealMinimumFahrenheit = 54
         preferences.idealMaximumFahrenheit = 76
+        preferences.temperatureEvaluationSource = source
 
-        let references = ForecastMetric.temperature.referenceLines(
-            for: preferences,
-            unit: .fahrenheit
-        )
-
-        #expect(references.map(\.value) == [54, 76])
+        #expect(ForecastMetric.temperature.referenceValues(for: preferences, unit: .fahrenheit) == [54, 76])
     }
 
     @Test
@@ -22,12 +18,7 @@ struct ForecastReferenceLineTests {
         var preferences = ComfortPreferences()
         preferences.maximumDewPointFahrenheit = 61
 
-        let references = ForecastMetric.dewPoint.referenceLines(
-            for: preferences,
-            unit: .fahrenheit
-        )
-
-        #expect(references.map(\.value) == [61])
+        #expect(ForecastMetric.dewPoint.referenceValues(for: preferences, unit: .fahrenheit) == [61])
     }
 
     @Test
@@ -36,29 +27,14 @@ struct ForecastReferenceLineTests {
         preferences.idealMinimumFahrenheit = 50
         preferences.idealMaximumFahrenheit = 68
         preferences.maximumDewPointFahrenheit = 59
+        preferences.temperatureEvaluationSource = .actual
 
-        let temperatureReferences = ForecastMetric.temperature.referenceLines(
-            for: preferences,
-            unit: .celsius
-        )
-        let dewPointReferences = ForecastMetric.dewPoint.referenceLines(
-            for: preferences,
-            unit: .celsius
-        )
-
-        #expect(temperatureReferences[0].value == 10)
-        #expect(temperatureReferences[1].value == 20)
-        #expect(dewPointReferences[0].value == 15)
+        #expect(ForecastMetric.temperature.referenceValues(for: preferences, unit: .celsius) == [10, 20])
+        #expect(ForecastMetric.dewPoint.referenceValues(for: preferences, unit: .celsius) == [15])
     }
 
     @Test
-    func chartDomainIncludesForecastValuesAndReferences() {
-        let domain = ForecastChartScale.domain(
-            values: [65, 70, 72],
-            referenceValues: [52, 78]
-        )
-
-        #expect(domain.lowerBound < 52)
-        #expect(domain.upperBound > 78)
+    func defaultsIncludeTemperatureDewPointAndPrecipitation() {
+        #expect(ForecastMetric.defaults == [.temperature, .dewPoint, .precipitationChance, .precipitationAmount])
     }
 }

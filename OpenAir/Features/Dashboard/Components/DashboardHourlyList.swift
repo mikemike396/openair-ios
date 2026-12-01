@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct HourlyList: View {
+    let snapshot: WeatherSnapshot
     let plan: RecommendationPlan
     let preferences: ComfortPreferences
     @Binding var forecastRange: ForecastRange
@@ -21,6 +22,7 @@ struct HourlyList: View {
                         ForEach(Array(plan.hourly.prefix(16).enumerated()), id: \.element.weather.id) { index, item in
                             NavigationLink {
                                 ForecastView(
+                                    snapshot: snapshot,
                                     plan: plan,
                                     preferences: preferences,
                                     forecastRange: $forecastRange,

@@ -6,11 +6,18 @@ struct ForecastTimelineItem: Identifiable {
     let reasons: [RecommendationReason]
     let unit: TemperatureUnit
     let temperatureSource: TemperatureEvaluationSource
+    let isObservation: Bool
 
     var id: Date { weather.date }
     var date: Date { weather.date }
-    var temperature: Double { unit.chartValue(weather.temperatureFahrenheit(for: temperatureSource)) }
     var dewPoint: Double { unit.chartValue(weather.dewPointFahrenheit) }
+
+    var statusText: String {
+        if status == .keepClosed, let reason = reasons.first {
+            return "\(status.shortTitle) · \(reason.label)"
+        }
+        return status.shortTitle
+    }
 }
 
 extension Array where Element == ForecastTimelineItem {

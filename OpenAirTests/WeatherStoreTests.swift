@@ -229,6 +229,23 @@ struct WeatherStoreTests {
     }
 
     @Test
+    func testForegroundRefreshUpgradesAFreshCacheWithoutPrecipitationAmounts() async {
+        let now = Date()
+        let cached = Self.snapshot(fetchedAt: now, dailyPrecipitation: nil)
+        WeatherCache(url: cacheURL).save(cached)
+        markOnboardingCompleted()
+        let weather = WeatherSpy(snapshots: [cached])
+        let store = makeStore(weather: weather)
+
+        let first = await store.coordinator.refreshIfNeeded(now: now)
+        let second = await store.coordinator.refreshIfNeeded(now: now)
+
+        #expect(first == .succeeded)
+        #expect(second == .skipped)
+        #expect(await weather.fetchCount == 1)
+    }
+
+    @Test
     func testForegroundRefreshReloadsOldForecast() async {
         let now = Date()
         let weather = WeatherSpy(snapshots: [
@@ -551,14 +568,15 @@ struct WeatherStoreTests {
         makeUserPreferences().hasCompletedOnboarding = true
     }
 
-    private static func snapshot(fetchedAt: Date) -> WeatherSnapshot {
+    private static func snapshot(fetchedAt: Date, dailyPrecipitation: [DailyPrecipitation]? = []) -> WeatherSnapshot {
         let base = WeatherSnapshot.preview
         return WeatherSnapshot(
             locationName: base.locationName,
             coordinate: base.coordinate,
             fetchedAt: fetchedAt,
             current: base.current,
-            hourly: base.hourly
+            hourly: base.hourly,
+            dailyPrecipitation: dailyPrecipitation
         )
     }
 }

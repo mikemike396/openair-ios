@@ -18,6 +18,7 @@ struct UserPreferenceStoreTests {
         #expect(store.recommendationStabilization == nil)
         #expect(store.preferences == .default(for: Locale(identifier: "en_US")))
         #expect(store.forecastRange == .tenDays)
+        #expect(store.forecastReadings == nil)
         #expect(store.reviewSignificantEventCount == 0)
         #expect(store.lastReviewRequestAttemptAt == nil)
     }
@@ -124,6 +125,38 @@ struct UserPreferenceStoreTests {
         let restored = fixture.makeStore()
 
         #expect(restored.forecastRange == .fiveDays)
+    }
+
+    @Test
+    func forecastReadingsPersistIncludingAnEmptySelection() {
+        let fixture = UserPreferenceStoreFixture()
+        let selection: Set<ForecastMetric> = [.temperature, .gust]
+        fixture.makeStore().forecastReadings = selection
+
+        #expect(fixture.makeStore().forecastReadings == selection)
+
+        fixture.makeStore().forecastReadings = []
+
+        #expect(fixture.makeStore().forecastReadings == Set<ForecastMetric>())
+    }
+
+    @Test
+    func savedPrecipitationChoicesAreAvailableAgain() throws {
+        let fixture = UserPreferenceStoreFixture()
+        fixture.defaults.set(
+            try JSONEncoder().encode(["gust", "precipitationChance", "precipitationAmount"]),
+            forKey: "forecastReadings"
+        )
+
+        #expect(fixture.makeStore().forecastReadings == [.gust, .precipitationChance, .precipitationAmount])
+    }
+
+    @Test(arguments: [["feelsLike", "gust"], ["temperature", "feelsLike", "gust"]])
+    func legacyTemperatureSelectionsCollapseIntoOneReading(readings: [String]) throws {
+        let fixture = UserPreferenceStoreFixture()
+        fixture.defaults.set(try JSONEncoder().encode(readings), forKey: "forecastReadings")
+
+        #expect(fixture.makeStore().forecastReadings == [.temperature, .gust])
     }
 
     @Test

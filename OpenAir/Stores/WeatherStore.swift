@@ -31,6 +31,7 @@ final class WeatherStore {
     private var stabilization: RecommendationStabilizationState
     private var contextVersion = 0
     private var pendingRefresh: RefreshRequest?
+    private var needsPrecipitationRefresh = false
 
     private struct RefreshRequest {
         let keepsLoadedState: Bool
@@ -63,6 +64,8 @@ final class WeatherStore {
         if preferences.hasCompletedOnboarding, let cached = cache.load() {
             loadState = .loaded(snapshot: cached, plan: stabilizedPlan(for: cached, fresh: false))
             requests.seedLastRequest(at: cached.fetchedAt)
+            needsPrecipitationRefresh = cached.dailyPrecipitation == nil && !cached.hourly.isEmpty
+                && cached.hourly.allSatisfy { $0.precipitationAmountInches == nil }
         }
     }
 
@@ -119,7 +122,7 @@ final class WeatherStore {
         case .loading:
             return .skipped
         case .loaded(let snapshot, _):
-            guard now.timeIntervalSince(snapshot.fetchedAt) >= .foregroundRefreshInterval else {
+            guard needsPrecipitationRefresh || now.timeIntervalSince(snapshot.fetchedAt) >= .foregroundRefreshInterval else {
                 publishLoadedSnapshot()
                 return .skipped
             }
@@ -173,12 +176,12 @@ final class WeatherStore {
                 source: request.source,
                 selectedPlace: preferences.savedPlace,
                 existingSnapshot: existingSnapshot,
-                policy: request.policy
+                policy: needsPrecipitationRefresh && request.policy == .whenStaleOrMoved ? .always : request.policy
             )) { [weak self] in
                 guard let self else { return false }
                 return version == self.contextVersion && self.preferences.savedPlace == nil
             }
-            let target: WeatherRequestCoordinator.Target
+            let target: SavedPlace
             switch resolution {
             case .target(let resolvedTarget): target = resolvedTarget
             case .unchangedLocation:
@@ -188,6 +191,7 @@ final class WeatherStore {
             }
             try Task.checkCancellation()
             guard version == contextVersion else { return .skipped }
+            needsPrecipitationRefresh = false
             let snapshot = try await requests.fetch(for: target)
             try Task.checkCancellation()
             guard version == contextVersion else { return .skipped }

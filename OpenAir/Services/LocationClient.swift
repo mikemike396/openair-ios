@@ -10,7 +10,7 @@ protocol LocationProviding: AnyObject {
     func requestAlwaysAuthorization()
     func setMonitoring(enabled: Bool, foreground: Bool)
     func requestLocation() async throws -> Coordinate
-    func placename(for coordinate: Coordinate) async -> String?
+    func place(for coordinate: Coordinate) async -> SavedPlace?
 }
 
 enum LocationError: LocalizedError {
@@ -116,13 +116,19 @@ final class LocationClient: NSObject, LocationProviding, @preconcurrency CLLocat
         pending?.resume(with: result)
     }
 
-    func placename(for coordinate: Coordinate) async -> String? {
+    func place(for coordinate: Coordinate) async -> SavedPlace? {
+        await Self.reverseGeocodedPlace(for: coordinate)
+    }
+
+    static func reverseGeocodedPlace(for coordinate: Coordinate) async -> SavedPlace? {
         guard let request = MKReverseGeocodingRequest(location: coordinate.clLocation),
               let mapItem = try? await request.mapItems.first else { return nil }
-        return mapItem.addressRepresentations?.cityWithContext(.short)
+        let name = mapItem.addressRepresentations?.cityWithContext(.short)
             ?? mapItem.addressRepresentations?.cityName
             ?? mapItem.address?.shortAddress
             ?? mapItem.address?.fullAddress
+            ?? "Current Location"
+        return SavedPlace(name: name, coordinate: coordinate, timeZoneIdentifier: mapItem.timeZone?.identifier)
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

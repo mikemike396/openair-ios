@@ -90,8 +90,8 @@ final class LocationStore {
 
     func requestLocation() async throws -> Coordinate { try await provider.requestLocation() }
     func rememberCurrentLocation(_ coordinate: Coordinate) async {
-        let name = await provider.placename(for: coordinate) ?? "Current Location"
-        preferences.lastKnownCurrentLocation = SavedPlace(name: name, coordinate: coordinate)
+        preferences.lastKnownCurrentLocation = await provider.place(for: coordinate)
+            ?? SavedPlace(name: "Current Location", coordinate: coordinate)
     }
 
     func choose(place: SavedPlace) {

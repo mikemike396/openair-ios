@@ -3,7 +3,7 @@ import Foundation
 import WeatherKit
 
 nonisolated protocol WeatherProviding: Sendable {
-    func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot
+    func fetchWeather(for place: SavedPlace) async throws -> WeatherSnapshot
 }
 
 @MainActor
@@ -11,11 +11,14 @@ struct WeatherKitClient: WeatherProviding {
     private let service = WeatherService.shared
 
     @MainActor
-    func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
+    func fetchWeather(for place: SavedPlace) async throws -> WeatherSnapshot {
         let startDate = Date()
         let endDate = HourlyForecastHorizon.endDate(from: startDate)
+        let location = place.coordinate.clLocation
+        async let daily = try? service.weather(for: location, including: .daily)
+        async let timeZoneIdentifier = resolveTimeZoneIdentifier(for: place)
         let weather = try await service.weather(
-            for: coordinate.clLocation,
+            for: location,
             including: .current, .hourly(startDate: startDate, endDate: endDate)
         )
         let current = map(
@@ -35,18 +38,29 @@ struct WeatherKitClient: WeatherProviding {
                 apparentTemperature: $0.apparentTemperature,
                 dewPoint: $0.dewPoint,
                 precipitationChance: $0.precipitationChance,
+                precipitationAmountInches: $0.precipitationAmount.converted(to: .inches).value,
                 condition: $0.condition,
                 wind: $0.wind,
                 symbolName: $0.symbolName
             )
         }
+        let dailyPrecipitation = await daily?.forecast.map {
+            DailyPrecipitation(date: $0.date, amountInches: $0.precipitationAmountByType.precipitation.converted(to: .inches).value)
+        }
         return WeatherSnapshot(
-            locationName: locationName,
-            coordinate: coordinate,
+            locationName: place.name,
+            coordinate: place.coordinate,
             fetchedAt: .now,
             current: current,
-            hourly: Array(hourly)
+            hourly: Array(hourly),
+            timeZoneIdentifier: await timeZoneIdentifier,
+            dailyPrecipitation: dailyPrecipitation
         )
+    }
+
+    private func resolveTimeZoneIdentifier(for place: SavedPlace) async -> String? {
+        if let identifier = place.timeZoneIdentifier { return identifier }
+        return await LocationClient.reverseGeocodedPlace(for: place.coordinate)?.timeZoneIdentifier
     }
 
     private func map(
@@ -55,6 +69,7 @@ struct WeatherKitClient: WeatherProviding {
         apparentTemperature: Measurement<UnitTemperature>,
         dewPoint: Measurement<UnitTemperature>,
         precipitationChance: Double,
+        precipitationAmountInches: Double? = nil,
         condition: WeatherCondition,
         wind: Wind,
         symbolName: String
@@ -70,6 +85,7 @@ struct WeatherKitClient: WeatherProviding {
             apparentTemperatureFahrenheit: apparentTemperature.converted(to: .fahrenheit).value,
             dewPointFahrenheit: dewPoint.converted(to: .fahrenheit).value,
             precipitationChance: precipitationChance,
+            precipitationAmountInches: precipitationAmountInches,
             isPrecipitating: precipitating,
             isThunderstorm: thunder,
             windMPH: wind.speed.converted(to: .milesPerHour).value,
@@ -85,14 +101,16 @@ struct PreviewWeatherClient: WeatherProviding {
     var error: (any Error)?
 
     @MainActor
-    func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
+    func fetchWeather(for place: SavedPlace) async throws -> WeatherSnapshot {
         if let error { throw error }
         return WeatherSnapshot(
-            locationName: locationName,
-            coordinate: coordinate,
+            locationName: place.name,
+            coordinate: place.coordinate,
             fetchedAt: snapshot.fetchedAt,
             current: snapshot.current,
-            hourly: snapshot.hourly
+            hourly: snapshot.hourly,
+            timeZoneIdentifier: place.timeZoneIdentifier ?? snapshot.timeZoneIdentifier,
+            dailyPrecipitation: snapshot.dailyPrecipitation
         )
     }
 }

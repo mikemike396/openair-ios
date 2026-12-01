@@ -25,13 +25,8 @@ final class WeatherRequestCoordinator {
         let policy: Policy
     }
 
-    struct Target {
-        let coordinate: Coordinate
-        let name: String
-    }
-
     enum Resolution {
-        case target(Target)
+        case target(SavedPlace)
         case unchangedLocation
         case noLastKnownLocation
     }
@@ -58,7 +53,12 @@ final class WeatherRequestCoordinator {
     func resolveTarget(_ request: Request, isContextCurrent: () -> Bool) async throws -> Resolution {
         // A manually selected city takes precedence over every automatic source.
         if let selectedPlace = request.selectedPlace {
-            return .target(Target(coordinate: selectedPlace.coordinate, name: selectedPlace.name))
+            if selectedPlace.timeZoneIdentifier == nil,
+               let snapshot = request.existingSnapshot, snapshot.coordinate == selectedPlace.coordinate,
+               let identifier = snapshot.timeZoneIdentifier {
+                return .target(SavedPlace(name: selectedPlace.name, coordinate: selectedPlace.coordinate, timeZoneIdentifier: identifier))
+            }
+            return .target(selectedPlace)
         }
 
         switch request.source {
@@ -77,13 +77,13 @@ final class WeatherRequestCoordinator {
             guard let place = preferences.lastKnownCurrentLocation else {
                 return .noLastKnownLocation
             }
-            return .target(Target(coordinate: place.coordinate, name: place.name))
+            return .target(place)
         }
     }
 
-    func fetch(for target: Target) async throws -> WeatherSnapshot {
+    func fetch(for target: SavedPlace) async throws -> WeatherSnapshot {
         lastRequestAt = .now
-        return try await weather.fetchWeather(for: target.coordinate, locationName: target.name)
+        return try await weather.fetchWeather(for: target)
     }
 
     private func resolveCurrentLocation(
@@ -109,15 +109,16 @@ final class WeatherRequestCoordinator {
             if shouldSkip {
                 preferences.lastKnownCurrentLocation = SavedPlace(
                     name: preferences.lastKnownCurrentLocation?.name ?? existingSnapshot.locationName,
-                    coordinate: coordinate
+                    coordinate: coordinate,
+                    timeZoneIdentifier: existingSnapshot.timeZoneIdentifier
                 )
                 return .unchangedLocation
             }
         }
-        let name = await location.placename(for: coordinate) ?? "Current Location"
+        let place = await location.place(for: coordinate) ?? SavedPlace(name: "Current Location", coordinate: coordinate)
         try Task.checkCancellation()
         guard isContextCurrent() else { throw CancellationError() }
-        preferences.lastKnownCurrentLocation = SavedPlace(name: name, coordinate: coordinate)
-        return .target(Target(coordinate: coordinate, name: name))
+        preferences.lastKnownCurrentLocation = place
+        return .target(place)
     }
 }

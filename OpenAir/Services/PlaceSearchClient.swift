@@ -15,7 +15,11 @@ struct MapKitPlaceSearchClient: PlaceSearching {
         return response.mapItems.prefix(8).compactMap { item in
             guard let name = item.addressRepresentations?.cityWithContext ?? item.name,
                   !name.isEmpty else { return nil }
-            return SavedPlace(name: name, coordinate: Coordinate(item.location.coordinate))
+            return SavedPlace(
+                name: name,
+                coordinate: Coordinate(item.location.coordinate),
+                timeZoneIdentifier: item.timeZone?.identifier
+            )
         }
         .uniqued()
     }

@@ -71,6 +71,7 @@ final class InMemoryUserPreferenceStore: UserPreferenceStoring {
     var backgroundFollowTipState: BackgroundFollowTipState = .uninitialized
     var recommendationStabilization: RecommendationStabilizationState?
     var forecastRange = ForecastRange.tenDays
+    var forecastReadings: Set<ForecastMetric>?
     var reviewSignificantEventCount = 0
     var lastReviewRequestAttemptAt: Date?
     private var storedPreferences: ComfortPreferences?
@@ -127,9 +128,9 @@ final class LocationStub: LocationProviding {
         if let requestHandler { return try await requestHandler() }
         return try result.get()
     }
-    func placename(for coordinate: Coordinate) async -> String? {
+    func place(for coordinate: Coordinate) async -> SavedPlace? {
         placenameCount += 1
-        return placename
+        return placename.map { SavedPlace(name: $0, coordinate: coordinate) }
     }
 }
 
@@ -156,12 +157,12 @@ actor WeatherSpy: WeatherProviding {
         self.snapshots = snapshots
     }
 
-    func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
+    func fetchWeather(for place: SavedPlace) async throws -> WeatherSnapshot {
         let snapshot = snapshots[min(fetchCount, snapshots.count - 1)]
         fetchCount += 1
         return await WeatherSnapshot(
-            locationName: locationName,
-            coordinate: coordinate,
+            locationName: place.name,
+            coordinate: place.coordinate,
             fetchedAt: snapshot.fetchedAt,
             current: snapshot.current,
             hourly: snapshot.hourly
@@ -174,7 +175,7 @@ enum WeatherProviderError: Error {
 }
 
 struct FailingWeatherProvider: WeatherProviding {
-    func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
+    func fetchWeather(for place: SavedPlace) async throws -> WeatherSnapshot {
         throw WeatherProviderError.unavailable
     }
 }
@@ -187,14 +188,14 @@ actor FailingThenSucceedingWeatherProvider: WeatherProviding {
         self.snapshot = snapshot
     }
 
-    func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
+    func fetchWeather(for place: SavedPlace) async throws -> WeatherSnapshot {
         defer { fetchCount += 1 }
         guard fetchCount > 0 else {
             throw WeatherProviderError.unavailable
         }
         return await WeatherSnapshot(
-            locationName: locationName,
-            coordinate: coordinate,
+            locationName: place.name,
+            coordinate: place.coordinate,
             fetchedAt: snapshot.fetchedAt,
             current: snapshot.current,
             hourly: snapshot.hourly
@@ -207,7 +208,7 @@ actor FailingThenSuspendedWeatherProvider: WeatherProviding {
     private var secondFetchStartedContinuation: CheckedContinuation<Void, Never>?
     private var fetchCount = 0
 
-    func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
+    func fetchWeather(for place: SavedPlace) async throws -> WeatherSnapshot {
         fetchCount += 1
         guard fetchCount > 1 else {
             throw WeatherProviderError.unavailable
@@ -217,8 +218,8 @@ actor FailingThenSuspendedWeatherProvider: WeatherProviding {
         secondFetchStartedContinuation = nil
         let snapshot = try await withCheckedThrowingContinuation { continuation = $0 }
         return await WeatherSnapshot(
-            locationName: locationName,
-            coordinate: coordinate,
+            locationName: place.name,
+            coordinate: place.coordinate,
             fetchedAt: snapshot.fetchedAt,
             current: snapshot.current,
             hourly: snapshot.hourly
@@ -241,14 +242,14 @@ actor SuspendedWeatherProvider: WeatherProviding {
     private var fetchStartedContinuation: CheckedContinuation<Void, Never>?
     private(set) var fetchCount = 0
 
-    func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
+    func fetchWeather(for place: SavedPlace) async throws -> WeatherSnapshot {
         fetchCount += 1
         fetchStartedContinuation?.resume()
         fetchStartedContinuation = nil
         let snapshot = try await withCheckedThrowingContinuation { continuation = $0 }
         return await WeatherSnapshot(
-            locationName: locationName,
-            coordinate: coordinate,
+            locationName: place.name,
+            coordinate: place.coordinate,
             fetchedAt: snapshot.fetchedAt,
             current: snapshot.current,
             hourly: snapshot.hourly
@@ -313,8 +314,8 @@ final class TravelWeatherProvider: WeatherProviding {
     private var suspensionWaiter: CheckedContinuation<Void, Never>?
 
     @MainActor
-    func fetchWeather(for coordinate: Coordinate, locationName: String) async throws -> WeatherSnapshot {
-        coordinates.append(coordinate)
+    func fetchWeather(for place: SavedPlace) async throws -> WeatherSnapshot {
+        coordinates.append(place.coordinate)
         if suspendNext {
             suspendNext = false
             await withCheckedContinuation { continuation in
@@ -325,7 +326,7 @@ final class TravelWeatherProvider: WeatherProviding {
         }
         if fails { throw WeatherProviderError.unavailable }
         let base = WeatherSnapshot.preview
-        return WeatherSnapshot(locationName: locationName, coordinate: coordinate, fetchedAt: .now,
+        return WeatherSnapshot(locationName: place.name, coordinate: place.coordinate, fetchedAt: .now,
                                current: base.current, hourly: base.hourly)
     }
 

@@ -121,7 +121,8 @@ struct LocationStoreTests {
             coordinate: origin,
             fetchedAt: Date.now.addingTimeInterval(-age),
             current: WeatherSnapshot.preview.current,
-            hourly: WeatherSnapshot.preview.hourly
+            hourly: WeatherSnapshot.preview.hourly,
+            dailyPrecipitation: []
         )
         let fixture = TravelFixture(cachedSnapshot: cached)
 
