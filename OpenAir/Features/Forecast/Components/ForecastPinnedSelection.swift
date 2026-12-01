@@ -24,14 +24,13 @@ nonisolated enum ForecastSelectionPreference: PreferenceKey {
 struct ForecastPinnedSelection: View {
     let selection: ForecastSelectionPreference.Value
 
-    @Environment(\.calendar) private var calendar
-
     var body: some View {
         GeometryReader { geometry in
             if let readout = selection.readout, let timeline = selection.timeline {
                 let timelineFrame = geometry[timeline]
                 if geometry[readout.bounds].maxY <= 0, timelineFrame.maxY > 0 {
-                    summary(for: readout)
+                    ForecastSelectionHeading(date: readout.date, status: readout.status)
+                        .font(.caption.weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .frame(width: timelineFrame.width, alignment: .leading)
@@ -47,25 +46,31 @@ struct ForecastPinnedSelection: View {
         .clipped()
         .allowsHitTesting(false)
     }
+}
 
-    private func summary(for readout: ForecastSelectionPreference.Readout) -> some View {
+struct ForecastSelectionHeading: View {
+    let date: Date
+    let status: RecommendationStatus
+
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
         let style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).weekday(.abbreviated).hour()
-        let time = Text(readout.date.formatted(style))
-        let status = Text(readout.status.shortTitle).foregroundStyle(readout.status.color)
+        let time = Text(date.formatted(style))
+        let statusLabel = Text(status.shortTitle).foregroundStyle(status.color)
 
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
                 time
                 Text(verbatim: "·").accessibilityHidden(true)
-                status
+                statusLabel
             }
             .fixedSize(horizontal: true, vertical: false)
             VStack(alignment: .leading, spacing: 2) {
                 time
-                status
+                statusLabel
             }
         }
-        .font(.caption.weight(.semibold))
         .accessibilityElement(children: .combine)
     }
 }

@@ -161,7 +161,7 @@ struct ForecastChartData {
     let metrics: [ForecastMetric]
     let plots: [ForecastPlot]
     let statusSegments: [ForecastStatusSegment]
-    let selectionStatusTexts: [String]
+    let selectionReasonTexts: [String]
 
     init(
         items: [(weather: HourlyWeather, recommendation: Recommendation)],
@@ -200,7 +200,7 @@ struct ForecastChartData {
             )
         }
         statusSegments = ForecastStatusSegment.segments(for: items)
-        selectionStatusTexts = Set(items.map(\.statusText)).sorted()
+        selectionReasonTexts = Set(items.map(\.reasonText)).sorted()
     }
 
     func nearestItem(to date: Date?) -> ForecastTimelineItem? {

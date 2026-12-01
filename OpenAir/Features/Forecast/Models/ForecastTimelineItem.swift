@@ -12,11 +12,8 @@ struct ForecastTimelineItem: Identifiable {
     var date: Date { weather.date }
     var dewPoint: Double { unit.chartValue(weather.dewPointFahrenheit) }
 
-    var statusText: String {
-        if status == .keepClosed, let reason = reasons.first {
-            return "\(status.shortTitle) · \(reason.label)"
-        }
-        return status.shortTitle
+    var reasonText: String {
+        reasons.first?.label ?? String(localized: "Reason unavailable")
     }
 }
 

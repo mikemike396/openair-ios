@@ -124,7 +124,7 @@ struct ForecastPlotView: View {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(ForecastMetric.precipitationAmount.color.opacity(0.65))
                     .frame(width: 11, height: 8)
-                Text(ForecastMetric.precipitationAmountTitle)
+                Text("Amount")
                     .font(.caption.weight(.semibold))
             }
         }
@@ -190,20 +190,24 @@ struct ForecastPlotView: View {
     }
 
     private var wetStretchAmountRow: some View {
-        let title = ForecastMetric.precipitationAmountTitle
+        let selectedStretchID = selectedWetStretch?.id
         let maximum = plot.wetStretchScaleMaximum
         let domain = 0...maximum
         let ticks = [0, maximum]
 
         return VStack(alignment: .leading, spacing: 4) {
             chartHeader(rangeTotal: rangeTotalText) {
-                if let stretch = selectedWetStretch {
-                    let amount = plot.precipitationUnit.formatted(inches: stretch.inches)
-                    Text("\(title) · \(amount)")
-                        .monospacedDigit()
-                } else {
-                    Text(title)
+                // Measure all headings so scrubbing cannot switch the header between one and two rows.
+                ZStack(alignment: .topLeading) {
+                    Text("Amount")
+                        .opacity(selectedStretchID == nil ? 1 : 0)
+                    ForEach(plot.wetStretches) { stretch in
+                        let amount = plot.precipitationUnit.formatted(inches: stretch.inches)
+                        Text("Amount · \(amount)")
+                            .opacity(stretch.id == selectedStretchID ? 1 : 0)
+                    }
                 }
+                .monospacedDigit()
             }
 
             if !plot.wetStretches.isEmpty {

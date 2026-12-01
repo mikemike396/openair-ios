@@ -70,7 +70,7 @@ private struct Content: View {
                 SelectionReadout(
                     snapshot: snapshot,
                     item: selectedItem,
-                    statusTexts: chartData.selectionStatusTexts,
+                    reasonTexts: chartData.selectionReasonTexts,
                     metrics: chartData.metrics,
                     calendar: calendar,
                     precipitationUnit: precipitationUnit
@@ -203,7 +203,7 @@ private struct Content: View {
 private struct SelectionReadout: View {
     let snapshot: WeatherSnapshot
     let item: ForecastTimelineItem
-    let statusTexts: [String]
+    let reasonTexts: [String]
     let metrics: [ForecastMetric]
     let calendar: Calendar
     let precipitationUnit: ForecastPrecipitationUnit
@@ -211,29 +211,38 @@ private struct SelectionReadout: View {
     @ScaledMetric(relativeTo: .caption2) private var metricWidth = 125
 
     var body: some View {
-        let style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone)
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.date.formatted(style.weekday(.abbreviated).hour()))
-                    .font(.subheadline.weight(.semibold))
-                // Keep the readout as tall as its longest reason at the current width and text size.
-                ZStack(alignment: .topLeading) {
-                    ForEach(statusTexts, id: \.self) { statusText in
-                        Text(statusText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .hidden()
-                            .accessibilityHidden(true)
-                    }
-                    Text(item.statusText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(item.status.color)
+        SelectionReadoutLayout {
+            readout
+            reason(item.reasonText)
+                .hidden()
+                .accessibilityHidden(true)
+            ZStack(alignment: .topLeading) {
+                ForEach(reasonTexts, id: \.self) { reasonText in
+                    reason(reasonText)
                 }
-                .font(.caption.weight(.medium))
+            }
+            .hidden()
+            .accessibilityHidden(true)
+            VStack(alignment: .leading) {
                 if metrics.contains(.precipitationAmount) {
                     Text(dailyTotalText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            }
+        }
+        .monospacedDigit()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(11)
+        .panel(cornerRadius: 12)
+    }
+
+    private var readout: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForecastSelectionHeading(date: item.date, status: item.status)
+                    .font(.subheadline.weight(.semibold))
+                reason(item.reasonText)
             }
 
             if !metrics.isEmpty {
@@ -261,16 +270,19 @@ private struct SelectionReadout: View {
                 .font(.caption2)
             }
         }
-        .monospacedDigit()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(11)
-        .panel(cornerRadius: 12)
+    }
+
+    private func reason(_ text: String) -> some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var dailyTotalText: String {
         guard let timeZone = snapshot.forecastTimeZone,
               let inches = snapshot.dailyPrecipitationInches(for: item.date) else {
-            return String(localized: "Daily total unavailable")
+            return String(localized: "Daily precip total unavailable")
         }
         let style = Date.FormatStyle(calendar: calendar, timeZone: timeZone).weekday(.abbreviated)
         let day = item.date.formatted(style)
@@ -282,8 +294,31 @@ private struct SelectionReadout: View {
         let deviceDay = calendar.dateComponents(dayComponents, from: item.date)
         if forecastDay != deviceDay {
             let zone = timeZone.abbreviation(for: item.date) ?? timeZone.identifier
-            return String(localized: "\(day) total (\(zone)): \(amount)")
+            return String(localized: "\(day) precip total (\(zone)): \(amount)")
         }
-        return String(localized: "\(day) total: \(amount)")
+        return String(localized: "\(day) precip total: \(amount)")
+    }
+}
+
+private struct SelectionReadoutLayout: Layout {
+    private let footerSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let contentProposal = ProposedViewSize(width: width, height: nil)
+        let readout = subviews[0].sizeThatFits(contentProposal)
+        let reasonHeight = subviews[1].sizeThatFits(contentProposal).height
+        let maximumReasonHeight = subviews[2].sizeThatFits(contentProposal).height
+        let footer = subviews[3].sizeThatFits(contentProposal)
+        let reservedHeight = max(0, maximumReasonHeight - reasonHeight)
+        let footerHeight = footer.height > 0 ? footerSpacing + footer.height : 0
+        return CGSize(width: width ?? max(readout.width, footer.width), height: readout.height + reservedHeight + footerHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let contentProposal = ProposedViewSize(width: bounds.width, height: nil)
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: contentProposal)
+        // Reserve any extra reason height above the footer without separating the header from its readings.
+        subviews[3].place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: contentProposal)
     }
 }

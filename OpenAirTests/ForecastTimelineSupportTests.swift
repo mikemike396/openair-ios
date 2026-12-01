@@ -10,6 +10,17 @@ struct ForecastTimelineSupportTests {
     }
 
     @Test
+    func selectedHourShowsTheFirstReasonForEitherStatus() throws {
+        let open = try item(hour: 10, status: .open, reasons: [.comfortableTemperature, .lightWind])
+        let closed = try item(hour: 11, status: .keepClosed, reasons: [.activePrecipitation, .windy])
+        let missing = try item(hour: 12, status: .keepClosed)
+
+        #expect(open.reasonText == RecommendationReason.comfortableTemperature.label)
+        #expect(closed.reasonText == RecommendationReason.activePrecipitation.label)
+        #expect(missing.reasonText == String(localized: "Reason unavailable"))
+    }
+
+    @Test
     func testStatusSegmentsMergeConsecutiveMatchingStatuses() throws {
         let items = [
             try item(hour: 10, status: .open),
