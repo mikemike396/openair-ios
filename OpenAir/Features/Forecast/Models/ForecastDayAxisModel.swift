@@ -49,9 +49,10 @@ struct ForecastDayAxisLabel: Identifiable, Equatable {
         minimumSpacing: CGFloat
     ) -> [ForecastDayAxisLabel] {
         let duration = domain.upperBound.timeIntervalSince(domain.lowerBound)
-        let intervalHours = duration <= 24 * 60 * 60 ? 4 : 6
         let labelInset = min(labelWidth / 2, width / 2)
         let effectiveMinimumSpacing = max(labelWidth, min(minimumSpacing, 38))
+        let fitsThreeHours = width * (3 * 3600 / duration) >= effectiveMinimumSpacing
+        let intervalHours = duration <= 24 * 3600 && fitsThreeHours ? 3 : 6
         var labels: [ForecastDayAxisLabel] = []
         var marker = calendar.dateInterval(of: .hour, for: domain.lowerBound)?.start ?? domain.lowerBound
 

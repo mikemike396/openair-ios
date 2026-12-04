@@ -10,33 +10,46 @@ struct ForecastAxisMetrics {
 
 struct ForecastPlotView: View {
     let plot: ForecastPlot
-    let range: ForecastRange
     let selectedItem: ForecastTimelineItem?
     let selectDate: (Date) -> Void
     let dailyTotalText: String?
+    let rangeTotalText: String?
     let xDomain: ClosedRange<Date>
     let axes: ForecastAxisMetrics
 
-    @ScaledMetric(relativeTo: .caption2) private var axisPadding = 9
+    @ScaledMetric(relativeTo: .caption2) private var defaultAxisPadding = 9
+    @ScaledMetric(relativeTo: .caption2) private var amountScaleAxisPadding = 17
     @ScaledMetric(relativeTo: .caption2) private var plotHeight = 120
-    @ScaledMetric(relativeTo: .caption2) private var amountRowHeight = 64
+    @ScaledMetric(relativeTo: .caption2) private var amountRowHeight = 76
+
+    private var axisPadding: CGFloat {
+        plot.showsSecondaryAmountScale ? amountScaleAxisPadding : defaultAxisPadding
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if !plot.series.isEmpty {
-                chartHeader(rangeTotal: nil) {
-                    legend
+            chartHeader {
+                legend
+                if plot.showsAmounts {
+                    amountLegend
                 }
-                HStack(spacing: 0) {
-                    axisLabels(ticks: plot.ticks, domain: plot.yDomain, format: plot.label(for:))
-                    chart
-                }
-                .frame(height: plotHeight)
             }
 
-            if plot.showsAmounts {
-                hourlyAmountRow
-                    .padding(.top, plot.showsChance ? 6 : 0)
+            if plot.showsChart {
+                HStack(spacing: 0) {
+                    axisLabels(ticks: chartTicks, domain: plot.yDomain, format: plot.label(for:))
+                    chart
+                        .overlay(alignment: .trailing) {
+                            if plot.showsSecondaryAmountScale {
+                                amountScaleLabels
+                            }
+                        }
+                }
+                .frame(height: plot.series.isEmpty ? amountRowHeight : plotHeight)
+            }
+
+            if plot.showsAmounts && !plot.hasAccumulation {
+                precipitationAmountNote
             }
         }
         .accessibilityElement(children: .ignore)
@@ -63,12 +76,6 @@ struct ForecastPlotView: View {
         return values.joined(separator: ", ")
     }
 
-    private var rangeTotalText: String? {
-        guard let inches = plot.rangePrecipitationTotalInches else { return nil }
-        let amount = plot.precipitationUnit.formatted(inches: inches)
-        return range.precipitationTotalLabel(amount)
-    }
-
     @ViewBuilder
     private var precipitationAmountNote: some View {
         Group {
@@ -82,25 +89,11 @@ struct ForecastPlotView: View {
         .foregroundStyle(.secondary)
     }
 
-    private func chartHeader<Labels: View>(rangeTotal: String?, @ViewBuilder labels: () -> Labels) -> some View {
+    private func chartHeader<Labels: View>(@ViewBuilder labels: () -> Labels) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                HStack(spacing: 12, content: labels)
-                    .fixedSize(horizontal: true, vertical: false)
-                if let rangeTotal {
-                    Spacer(minLength: 0)
-                    Text(rangeTotal)
-                        .monospacedDigit()
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                labels()
-                if let rangeTotal {
-                    Text(rangeTotal)
-                        .monospacedDigit()
-                }
-            }
+            HStack(alignment: .firstTextBaseline, spacing: 12, content: labels)
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 4, content: labels)
         }
         .font(.caption.weight(.semibold))
     }
@@ -116,6 +109,7 @@ struct ForecastPlotView: View {
             let title = switch series.metric {
             case .wind: String(localized: "Wind")
             case .gust: String(localized: "Gusts")
+            case .precipitationChance: String(localized: "Chance")
             default: series.title
             }
             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -150,14 +144,15 @@ struct ForecastPlotView: View {
 
     private var chart: some View {
         timelineChart(yDomain: plot.yDomain) {
-            gridLines(at: plot.ticks)
+            gridLines(at: chartTicks, opacity: plot.kind == .precipitation ? 0.12 : 0.17)
+            amountBars
 
             ForEach(plot.series) { series in
                 let metric = series.metric
                 ForEach(series.references, id: \.self) { value in
                     RuleMark(y: .value("Preference limit", value))
-                        .foregroundStyle(metric.color.opacity(0.72))
-                        .lineStyle(.init(lineWidth: 1.25, dash: [4, 3]))
+                        .foregroundStyle(metric.color.opacity(0.30))
+                        .lineStyle(.init(lineWidth: 1, dash: [4, 3]))
                 }
 
                 ForEach(series.points) { point in
@@ -188,65 +183,75 @@ struct ForecastPlotView: View {
         }
     }
 
-    private var hourlyAmountRow: some View {
-        let amount = selectedReading(for: .precipitationAmount)
-        let maximum = plot.amountScaleMaximum
-        let domain = 0...maximum
-        let ticks = [0, maximum]
-        let color = ForecastMetric.precipitationAmount.color
+    private var chartTicks: [Double] {
+        plot.kind == .precipitation && plot.hasAccumulation
+            ? [plot.yDomain.lowerBound, plot.yDomain.upperBound]
+            : plot.ticks
+    }
 
-        return VStack(alignment: .leading, spacing: 4) {
-            chartHeader(rangeTotal: rangeTotalText) {
-                readingLabel(
-                    String(localized: "Amount"),
-                    value: amount,
-                    sizingValues: plot.amountSizingLabels
-                )
-            }
+    private var amountScaleLabels: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(plot.precipitationUnit.axisLabel(plot.amountScaleMaximum))
+            Spacer(minLength: 0)
+            Text(plot.precipitationUnit.axisLabel(0))
+        }
+        .padding(.trailing, 2)
+        .font(.caption2)
+        .foregroundStyle(ForecastMetric.precipitationAmount.color)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 
-            if plot.hasAccumulation {
-                HStack(spacing: 0) {
-                    axisLabels(ticks: ticks, domain: domain, format: plot.precipitationUnit.axisLabel)
-                    timelineChart(yDomain: domain, selectsHourlyAmounts: true) {
-                        gridLines(at: ticks)
-                        ForEach(plot.amountPoints) { point in
-                            let time = PlottableValue.value("Time", point.date)
-                            let depth = PlottableValue.value(ForecastMetric.precipitationAmountTitle, point.value)
-                            let series = PlottableValue.value("Series", point.seriesID)
-                            AreaMark(
-                                x: time,
-                                yStart: .value("Zero", 0.0),
-                                yEnd: depth,
-                                series: series
-                            )
-                            .interpolationMethod(.stepEnd)
-                            .foregroundStyle(color.opacity(0.35))
-                            LineMark(x: time, y: depth, series: series)
-                                .interpolationMethod(.stepEnd)
-                                .foregroundStyle(color)
-                                .lineStyle(.init(lineWidth: 1.5))
-                        }
-                        selectionRule
-                    }
-                }
-                .frame(height: amountRowHeight)
-            } else {
-                precipitationAmountNote
-            }
+    private var amountLegend: some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(amountBarColor)
+                .frame(width: 9, height: 9)
+            readingLabel(
+                String(localized: "Amount"),
+                value: selectedReading(for: .precipitationAmount),
+                sizingValues: [plot.precipitationUnit.axisLabel(plot.amountScaleMaximum)]
+            )
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var amountBarColor: Color {
+        ForecastMetric.precipitationAmount.color.opacity(plot.showsChance ? 0.48 : 0.82)
+    }
+
+    private var amountBars: some ChartContent {
+        ForEach(plot.wetHours) { hour in
+            let halfWidth = hour.end.timeIntervalSince(hour.start) * 0.34
+            let barStart = max(xDomain.lowerBound, hour.start.addingTimeInterval(-halfWidth))
+            let barEnd = min(xDomain.upperBound, hour.start.addingTimeInterval(halfWidth))
+            let isSelected = hour.start == selectedItem?.date
+            RectangleMark(
+                xStart: .value("Bar start", barStart),
+                xEnd: .value("Bar end", barEnd),
+                yStart: .value("Zero", 0.0),
+                yEnd: .value(ForecastMetric.precipitationAmountTitle, plot.amountPlotValue(inches: hour.inches))
+            )
+            .foregroundStyle(isSelected ? ForecastMetric.precipitationAmount.color : amountBarColor)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
         }
     }
 
-    private func gridLines(at ticks: [Double]) -> some ChartContent {
+    private func gridLines(at ticks: [Double], opacity: Double) -> some ChartContent {
         ForEach(ticks, id: \.self) { tick in
             RuleMark(y: .value("Scale", tick))
-                .foregroundStyle(.secondary.opacity(0.17))
+                .foregroundStyle(.secondary.opacity(opacity))
         }
     }
 
     @ChartContentBuilder
     private var selectionRule: some ChartContent {
         if let selectedItem {
-            RuleMark(x: .value("Selected time", selectedItem.date))
+            RuleMark(
+                x: .value("Selected time", selectedItem.date),
+                yStart: .value("Minimum", plot.yDomain.lowerBound),
+                yEnd: .value("Maximum", plot.yDomain.upperBound)
+            )
                 .foregroundStyle(Color.primary.opacity(0.55))
                 .lineStyle(.init(lineWidth: 1.2))
         }
@@ -254,7 +259,6 @@ struct ForecastPlotView: View {
 
     private func timelineChart<Content: ChartContent>(
         yDomain: ClosedRange<Double>,
-        selectsHourlyAmounts: Bool = false,
         @ChartContentBuilder content: () -> Content
     ) -> some View {
         Chart(content: content)
@@ -268,11 +272,7 @@ struct ForecastPlotView: View {
                         let frame = geometry[plotFrame]
                         ForecastTimelineScrubber { x, _ in
                             guard let date = chart.value(atX: x, as: Date.self) else { return }
-                            if selectsHourlyAmounts, let hour = plot.hourlyAmounts.first(where: { $0.contains(date) }) {
-                                selectDate(hour.start)
-                            } else {
-                                selectDate(date)
-                            }
+                            selectDate(date)
                         }
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
@@ -281,7 +281,11 @@ struct ForecastPlotView: View {
             }
     }
 
-    private func axisLabels(ticks: [Double], domain: ClosedRange<Double>, format: @escaping (Double) -> String) -> some View {
+    private func axisLabels(
+        ticks: [Double],
+        domain: ClosedRange<Double>,
+        format: @escaping (Double) -> String
+    ) -> some View {
         GeometryReader { proxy in
             ForEach(ticks, id: \.self) { tick in
                 let fraction = (tick - domain.lowerBound) / (domain.upperBound - domain.lowerBound)

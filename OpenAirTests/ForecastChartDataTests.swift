@@ -143,10 +143,12 @@ struct ForecastChartDataTests {
             #expect(plot.series.first?.points.map(\.date) == items.dropFirst().map(\.weather.date))
         }
         #expect(plot.hourlyAmounts.map(\.inches) == [0, 0.375, 0.25, 0.5, 0, 0.25, 0.125])
-        #expect(plot.amountPoints.map(\.date) == (1...10).map { start.addingTimeInterval(Double($0) * 3600) })
-        #expect(plot.amountPoints.map(\.seriesID) == [0, 0, 0, 0, 1, 1, 1, 1, 2, 2])
-        #expect(plot.amountPoints.map(\.value) == [0, 0.375, 0.25, 0.25, 0.5, 0, 0.25, 0.25, 0.125, 0.125])
+        #expect(plot.wetHours.map(\.start) == [2, 3, 5, 7, 9].map { start.addingTimeInterval(Double($0) * 3600) })
+        #expect(plot.wetHours.map(\.inches) == [0.375, 0.25, 0.5, 0.25, 0.125])
+        #expect(plot.wetHours.allSatisfy { $0.end.timeIntervalSince($0.start) == 3600 })
         #expect(plot.amountScaleMaximum == 0.5)
+        #expect(plot.showsSecondaryAmountScale == showsChance)
+        #expect(plot.amountPlotValue(inches: 0.25) == (showsChance ? 0.5 : 0.25))
         #expect(plot.rangePrecipitationTotalInches == 1.5)
     }
 
@@ -164,7 +166,7 @@ struct ForecastChartDataTests {
 
         #expect(plot.label(for: plot.yDomain.upperBound) == ForecastPrecipitationUnit.inches.axisLabel(0.1))
         #expect(plot.hourlyAmounts.first?.inches == 0.08)
-        #expect(plot.amountPoints.map(\.value) == [0.08, 0.08])
+        #expect(plot.wetHours.map(\.inches) == [0.08])
         #expect(plot.showsChart)
         #expect(plot.rangePrecipitationTotalInches == 0.08)
     }

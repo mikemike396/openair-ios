@@ -105,7 +105,7 @@ struct ForecastTimelineSupportTests {
     }
 
     @Test
-    func testOneDayAxisUsesFourHourTimeLabels() throws {
+    func testOneDayAxisUsesThreeHourTimeLabels() throws {
         let start = try date(hour: 10)
         let end = try #require(calendar.date(byAdding: .hour, value: 24, to: start))
 
@@ -116,7 +116,39 @@ struct ForecastTimelineSupportTests {
             locale: Locale(identifier: "en_US")
         )
 
-        #expect(normalized(labels.map(\.text)) == ["12 PM", "4 PM", "8 PM", "12 AM", "4 AM", "8 AM"])
+        #expect(normalized(labels.map(\.text)) == ["12 PM", "3 PM", "6 PM", "9 PM", "12 AM", "3 AM", "6 AM", "9 AM"])
+    }
+
+    @Test
+    func phoneWidthAxisUsesThreeHourTimeLabelsWhenTheyFit() throws {
+        let start = try date(hour: 10)
+        let end = try #require(calendar.date(byAdding: .hour, value: 24, to: start))
+
+        let labels = ForecastDayAxisLabel.labels(
+            for: start...end,
+            width: 320,
+            calendar: calendar,
+            locale: Locale(identifier: "en_US"),
+            labelWidth: 36
+        )
+
+        #expect(normalized(labels.map(\.text)) == ["12 PM", "3 PM", "6 PM", "9 PM", "12 AM", "3 AM", "6 AM"])
+    }
+
+    @Test
+    func narrowAxisUsesEvenSixHourTimeLabels() throws {
+        let start = try date(hour: 10)
+        let end = try #require(calendar.date(byAdding: .hour, value: 24, to: start))
+
+        let labels = ForecastDayAxisLabel.labels(
+            for: start...end,
+            width: 260,
+            calendar: calendar,
+            locale: Locale(identifier: "en_US"),
+            labelWidth: 36
+        )
+
+        #expect(normalized(labels.map(\.text)) == ["12 PM", "6 PM", "12 AM", "6 AM"])
     }
 
     @Test
