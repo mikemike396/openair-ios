@@ -151,8 +151,6 @@ struct ForecastPrecipitationInterval: Identifiable {
     let inches: Double
 
     var id: Date { start }
-
-    func contains(_ date: Date) -> Bool { start <= date && date < end }
 }
 
 struct ForecastChartData {

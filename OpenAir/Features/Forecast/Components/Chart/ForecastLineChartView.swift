@@ -143,7 +143,7 @@ struct ForecastPlotView: View {
     }
 
     private var chart: some View {
-        timelineChart(yDomain: plot.yDomain, selectsHourlyAmounts: plot.showsAmounts) {
+        timelineChart(yDomain: plot.yDomain) {
             gridLines(at: chartTicks, opacity: plot.kind == .precipitation ? 0.12 : 0.17)
             amountBars
 
@@ -151,8 +151,8 @@ struct ForecastPlotView: View {
                 let metric = series.metric
                 ForEach(series.references, id: \.self) { value in
                     RuleMark(y: .value("Preference limit", value))
-                        .foregroundStyle(metric.color.opacity(0.72))
-                        .lineStyle(.init(lineWidth: 1.25, dash: [4, 3]))
+                        .foregroundStyle(metric.color.opacity(0.30))
+                        .lineStyle(.init(lineWidth: 1, dash: [4, 3]))
                 }
 
                 ForEach(series.points) { point in
@@ -205,7 +205,7 @@ struct ForecastPlotView: View {
     private var amountLegend: some View {
         HStack(spacing: 5) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(ForecastMetric.precipitationAmount.color)
+                .fill(amountBarColor)
                 .frame(width: 9, height: 9)
             readingLabel(
                 String(localized: "Amount"),
@@ -216,28 +216,23 @@ struct ForecastPlotView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private var amountBarColor: Color {
+        ForecastMetric.precipitationAmount.color.opacity(plot.showsChance ? 0.48 : 0.82)
+    }
+
     private var amountBars: some ChartContent {
         ForEach(plot.wetHours) { hour in
-            let inset = hour.end.timeIntervalSince(hour.start) * 0.16
+            let halfWidth = hour.end.timeIntervalSince(hour.start) * 0.34
+            let barStart = max(xDomain.lowerBound, hour.start.addingTimeInterval(-halfWidth))
+            let barEnd = min(xDomain.upperBound, hour.start.addingTimeInterval(halfWidth))
             let isSelected = hour.start == selectedItem?.date
-            let color = ForecastMetric.precipitationAmount.color
             RectangleMark(
-                xStart: .value("Hour start", hour.start.addingTimeInterval(inset)),
-                xEnd: .value("Hour end", hour.end.addingTimeInterval(-inset)),
+                xStart: .value("Bar start", barStart),
+                xEnd: .value("Bar end", barEnd),
                 yStart: .value("Zero", 0.0),
                 yEnd: .value(ForecastMetric.precipitationAmountTitle, plot.amountPlotValue(inches: hour.inches))
             )
-            .foregroundStyle(
-                LinearGradient(
-                    colors: [
-                        Color.teal.opacity(isSelected ? 1 : 0.78),
-                        color.opacity(isSelected ? 1 : 0.65)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            .alignsMarkStylesWithPlotArea(false)
+            .foregroundStyle(isSelected ? ForecastMetric.precipitationAmount.color : amountBarColor)
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
         }
     }
@@ -264,7 +259,6 @@ struct ForecastPlotView: View {
 
     private func timelineChart<Content: ChartContent>(
         yDomain: ClosedRange<Double>,
-        selectsHourlyAmounts: Bool = false,
         @ChartContentBuilder content: () -> Content
     ) -> some View {
         Chart(content: content)
@@ -278,11 +272,7 @@ struct ForecastPlotView: View {
                         let frame = geometry[plotFrame]
                         ForecastTimelineScrubber { x, _ in
                             guard let date = chart.value(atX: x, as: Date.self) else { return }
-                            if selectsHourlyAmounts, let hour = plot.hourlyAmounts.first(where: { $0.contains(date) }) {
-                                selectDate(hour.start)
-                            } else {
-                                selectDate(date)
-                            }
+                            selectDate(date)
                         }
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
