@@ -1,14 +1,14 @@
 import SwiftUI
 
 nonisolated enum ForecastSelectionPreference: PreferenceKey {
-    struct Readout {
+    struct Heading {
         let bounds: Anchor<CGRect>
         let date: Date
         let status: RecommendationStatus
     }
 
     struct Value {
-        var readout: Readout?
+        var heading: Heading?
         var timeline: Anchor<CGRect>?
     }
 
@@ -16,7 +16,7 @@ nonisolated enum ForecastSelectionPreference: PreferenceKey {
 
     static func reduce(value: inout Value, nextValue: () -> Value) {
         let next = nextValue()
-        value.readout = next.readout ?? value.readout
+        value.heading = next.heading ?? value.heading
         value.timeline = next.timeline ?? value.timeline
     }
 }
@@ -26,10 +26,10 @@ struct ForecastPinnedSelection: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if let readout = selection.readout, let timeline = selection.timeline {
+            if let heading = selection.heading, let timeline = selection.timeline {
                 let timelineFrame = geometry[timeline]
-                if geometry[readout.bounds].maxY <= 0, timelineFrame.maxY > 0 {
-                    ForecastSelectionHeading(date: readout.date, status: readout.status)
+                if geometry[heading.bounds].maxY <= 0, timelineFrame.maxY > 0 {
+                    ForecastSelectionHeading(date: heading.date, status: heading.status)
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)

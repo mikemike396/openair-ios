@@ -80,13 +80,6 @@ private struct Content: View {
                     precipitationUnit: precipitationUnit,
                     dailyTotal: dailyTotal
                 )
-                .anchorPreference(key: ForecastSelectionPreference.self, value: .bounds) { bounds in
-                    ForecastSelectionPreference.Value(readout: .init(
-                        bounds: bounds,
-                        date: selectedItem.date,
-                        status: selectedItem.status
-                    ))
-                }
 
                 if firstChartID == nil {
                     windowRecommendations(for: selectedItem)
@@ -100,13 +93,16 @@ private struct Content: View {
 
                 ForEach(chartData.plots) { plot in
                     let isFirstChart = plot.id == firstChartID
+                    let rangeTotal = plot.rangePrecipitationTotalInches.map {
+                        range.precipitationTotalLabel(precipitationUnit.formatted(inches: $0))
+                    }
                     VStack(alignment: .leading, spacing: isFirstChart ? 15 : 4) {
                         ForecastPlotView(
                             plot: plot,
-                            range: range,
                             selectedItem: selectedItem,
                             selectDate: selectHour,
                             dailyTotalText: plot.showsAmounts ? dailyTotal?.text : nil,
+                            rangeTotalText: rangeTotal,
                             xDomain: chartData.xDomain,
                             axes: axes
                         )
@@ -118,8 +114,8 @@ private struct Content: View {
                             dayAxis
                         }
 
-                        if plot.showsAmounts, let dailyTotal {
-                            dailyTotal
+                        if plot.showsAmounts {
+                            precipitationTotals(dailyTotal: dailyTotal, rangeTotal: rangeTotal)
                                 .accessibilityHidden(true)
                         }
                     }
@@ -131,6 +127,34 @@ private struct Content: View {
                     description: Text("Hourly weather is not available yet.")
                 )
             }
+        }
+    }
+
+    @ViewBuilder
+    private func precipitationTotals(dailyTotal: DailyPrecipitationLabel?, rangeTotal: String?) -> some View {
+        if let rangeTotal {
+            let rangeLabel = Text(rangeTotal)
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    dailyTotal
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    rangeLabel
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    dailyTotal
+                    rangeLabel
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+        } else {
+            dailyTotal
         }
     }
 
@@ -254,6 +278,13 @@ private struct SelectionReadout: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForecastSelectionHeading(date: item.date, status: item.status)
                     .font(.subheadline.weight(.semibold))
+                    .anchorPreference(key: ForecastSelectionPreference.self, value: .bounds) { bounds in
+                        ForecastSelectionPreference.Value(heading: .init(
+                            bounds: bounds,
+                            date: item.date,
+                            status: item.status
+                        ))
+                    }
                 reason(item.reasonText)
             }
 
