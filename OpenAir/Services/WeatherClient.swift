@@ -21,12 +21,17 @@ struct WeatherKitClient: WeatherProviding {
             for: location,
             including: .current, .hourly(startDate: startDate, endDate: endDate)
         )
+        let currentHourForecast = weather.1.forecast.min {
+            abs($0.date.timeIntervalSince(weather.0.date))
+                < abs($1.date.timeIntervalSince(weather.0.date))
+        }
         let current = map(
             date: weather.0.date,
             temperature: weather.0.temperature,
             apparentTemperature: weather.0.apparentTemperature,
             dewPoint: weather.0.dewPoint,
-            precipitationChance: 0,
+            precipitationChance: currentHourForecast?.precipitationChance ?? 0,
+            precipitationAmountInches: currentHourForecast?.precipitationAmount.converted(to: .inches).value,
             condition: weather.0.condition,
             wind: weather.0.wind,
             symbolName: weather.0.symbolName
@@ -79,6 +84,10 @@ struct WeatherKitClient: WeatherProviding {
         let precipitating = ["rain", "drizzle", "snow", "sleet", "flurr", "wintry"].contains {
             conditionText.contains($0)
         }
+        let precipitationKind = Self.precipitationKind(
+            conditionText: conditionText,
+            precipitationAmountInches: precipitationAmountInches
+        )
         return HourlyWeather(
             date: date,
             temperatureFahrenheit: temperature.converted(to: .fahrenheit).value,
@@ -86,12 +95,40 @@ struct WeatherKitClient: WeatherProviding {
             dewPointFahrenheit: dewPoint.converted(to: .fahrenheit).value,
             precipitationChance: precipitationChance,
             precipitationAmountInches: precipitationAmountInches,
+            precipitationKind: precipitationKind,
             isPrecipitating: precipitating,
             isThunderstorm: thunder,
             windMPH: wind.speed.converted(to: .milesPerHour).value,
             gustMPH: wind.gust?.converted(to: .milesPerHour).value,
             symbolName: symbolName
         )
+    }
+
+    private static func precipitationKind(
+        conditionText: String,
+        precipitationAmountInches: Double?
+    ) -> PrecipitationKind? {
+        if conditionText.contains("sleet")
+            || conditionText.contains("freezing")
+            || conditionText.contains("wintry")
+            || conditionText.contains("hail")
+        {
+            return .mixed
+        }
+        if conditionText.contains("snow") || conditionText.contains("flurr") {
+            return .snow
+        }
+        if conditionText.contains("rain")
+            || conditionText.contains("drizzle")
+            || conditionText.contains("thunder")
+            || conditionText.contains("storm")
+        {
+            return .rain
+        }
+        if (precipitationAmountInches ?? 0) > 0 {
+            return .rain
+        }
+        return nil
     }
 }
 
