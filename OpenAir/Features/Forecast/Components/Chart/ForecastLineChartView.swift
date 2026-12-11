@@ -65,7 +65,13 @@ struct ForecastPlotView: View {
         }
         if plot.showsAmounts {
             let value = selectedReading(for: .precipitationAmount) ?? String(localized: "Unavailable")
-            values.append(String(localized: "Hourly amount, \(value)"))
+            if let kind = selectedItem?.weather.resolvedPrecipitationKind,
+               (selectedItem?.weather.precipitationAmountInches ?? 0) > 0 || selectedItem?.weather.isPrecipitating == true
+            {
+                values.append(String(localized: "Hourly \(kind.label.lowercased()), \(value)"))
+            } else {
+                values.append(String(localized: "Hourly amount, \(value)"))
+            }
         }
         if let dailyTotalText {
             values.append(dailyTotalText)
@@ -117,7 +123,7 @@ struct ForecastPlotView: View {
                     path.move(to: CGPoint(x: 0, y: 2))
                     path.addLine(to: CGPoint(x: 15, y: 2))
                 }
-                .stroke(series.metric.color, style: series.metric.lineStyle)
+                .stroke(series.metric.color, style: series.metric.lineStyle(itemCount: plot.itemCount))
                 .frame(width: 15, height: 4)
                 readingLabel(title, value: selectedReading(for: series.metric), sizingValues: sizingValues)
             }
@@ -162,7 +168,7 @@ struct ForecastPlotView: View {
                         series: .value("Series", "\(metric.rawValue)-\(point.seriesID)")
                     )
                     .foregroundStyle(metric.color)
-                    .lineStyle(metric.lineStyle)
+                    .lineStyle(metric.lineStyle(itemCount: plot.itemCount))
                 }
             }
 
@@ -184,9 +190,13 @@ struct ForecastPlotView: View {
     }
 
     private var chartTicks: [Double] {
-        plot.kind == .precipitation && plot.hasAccumulation
-            ? [plot.yDomain.lowerBound, plot.yDomain.upperBound]
-            : plot.ticks
+        plot.ticks
+    }
+
+    private var amountScaleColor: Color {
+        plot.presentPrecipitationKinds.count == 1
+            ? plot.presentPrecipitationKinds[0].color
+            : ForecastMetric.precipitationAmount.color
     }
 
     private var amountScaleLabels: some View {
@@ -197,43 +207,85 @@ struct ForecastPlotView: View {
         }
         .padding(.trailing, 2)
         .font(.caption2)
-        .foregroundStyle(ForecastMetric.precipitationAmount.color)
+        .foregroundStyle(amountScaleColor)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
+    @ViewBuilder
     private var amountLegend: some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 2)
-                .fill(amountBarColor)
-                .frame(width: 9, height: 9)
-            readingLabel(
-                String(localized: "Amount"),
-                value: selectedReading(for: .precipitationAmount),
-                sizingValues: [plot.precipitationUnit.axisLabel(plot.amountScaleMaximum)]
-            )
+        let kinds = plot.presentPrecipitationKinds
+        if kinds.count > 1 {
+            HStack(spacing: 10) {
+                ForEach(kinds, id: \.self) { kind in
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(amountBarColor(for: kind, isSelected: false))
+                            .frame(width: 9, height: 9)
+                        Text(kind.label)
+                    }
+                }
+                readingLabel(
+                    selectedAmountTitle,
+                    value: selectedReading(for: .precipitationAmount),
+                    sizingValues: [plot.precipitationUnit.axisLabel(plot.amountScaleMaximum)]
+                )
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            let kind = kinds.first ?? .rain
+            HStack(spacing: 5) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(amountBarColor(for: kind, isSelected: false))
+                    .frame(width: 9, height: 9)
+                readingLabel(
+                    kinds.isEmpty ? String(localized: "Amount") : kind.label,
+                    value: selectedReading(for: .precipitationAmount),
+                    sizingValues: [plot.precipitationUnit.axisLabel(plot.amountScaleMaximum)]
+                )
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var amountBarColor: Color {
-        ForecastMetric.precipitationAmount.color.opacity(plot.showsChance ? 0.48 : 0.82)
+    private var selectedAmountTitle: String {
+        if let kind = selectedItem?.weather.resolvedPrecipitationKind,
+           (selectedItem?.weather.precipitationAmountInches ?? 0) > 0 || selectedItem?.weather.isPrecipitating == true
+        {
+            return kind.label
+        }
+        return String(localized: "Amount")
+    }
+
+    private func amountBarColor(for kind: PrecipitationKind, isSelected: Bool) -> Color {
+        let opacity = isSelected ? 1.0 : (plot.showsChance ? 0.72 : 0.85)
+        return kind.color.opacity(opacity)
     }
 
     private var amountBars: some ChartContent {
-        ForEach(plot.wetHours) { hour in
-            let halfWidth = hour.end.timeIntervalSince(hour.start) * 0.34
-            let barStart = max(xDomain.lowerBound, hour.start.addingTimeInterval(-halfWidth))
-            let barEnd = min(xDomain.upperBound, hour.start.addingTimeInterval(halfWidth))
-            let isSelected = hour.start == selectedItem?.date
+        ForEach(plot.amountBars) { interval in
+            let duration = interval.end.timeIntervalSince(interval.start)
+            let barStart: Date = if plot.amountBucketHours == 1 {
+                max(xDomain.lowerBound, interval.start.addingTimeInterval(-duration * 0.34))
+            } else {
+                max(xDomain.lowerBound, interval.start.addingTimeInterval(duration * 0.12))
+            }
+            let barEnd: Date = if plot.amountBucketHours == 1 {
+                min(xDomain.upperBound, interval.start.addingTimeInterval(duration * 0.34))
+            } else {
+                min(xDomain.upperBound, interval.end.addingTimeInterval(-duration * 0.12))
+            }
+            let isSelected = selectedItem.map {
+                $0.date >= interval.start && $0.date < interval.end
+            } ?? false
             RectangleMark(
                 xStart: .value("Bar start", barStart),
                 xEnd: .value("Bar end", barEnd),
                 yStart: .value("Zero", 0.0),
-                yEnd: .value(ForecastMetric.precipitationAmountTitle, plot.amountPlotValue(inches: hour.inches))
+                yEnd: .value(ForecastMetric.precipitationAmountTitle, plot.amountPlotValue(inches: interval.inches))
             )
-            .foregroundStyle(isSelected ? ForecastMetric.precipitationAmount.color : amountBarColor)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
+            .foregroundStyle(amountBarColor(for: interval.kind, isSelected: isSelected))
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2))
         }
     }
 

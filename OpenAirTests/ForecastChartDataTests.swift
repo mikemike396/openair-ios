@@ -222,6 +222,97 @@ struct ForecastChartDataTests {
         #expect(Set(gusts.map(\.seriesID)).count == 2)
     }
 
+    @Test
+    func tenDayPrecipitationBucketsIntoSixHourIntervalsAndTracksDominantKind() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let items = (0..<240).map { offset in
+            let amount: Double
+            let kind: PrecipitationKind?
+            if (6..<12).contains(offset) {
+                amount = offset < 8 ? 0.05 : 0.10
+                kind = offset < 8 ? .rain : .snow
+            } else if offset == 24 {
+                amount = 0.25
+                kind = .rain
+            } else {
+                amount = 0
+                kind = nil
+            }
+            return forecastItem(
+                date: start.addingTimeInterval(Double(offset) * 3600),
+                temperature: 34,
+                dewPoint: 30,
+                chance: amount > 0 ? 0.8 : 0.1,
+                amount: amount,
+                precipitationKind: kind
+            )
+        }
+        let data = ForecastChartData(
+            items: items,
+            unit: .fahrenheit,
+            preferences: ComfortPreferences(),
+            readings: [.precipitationChance, .precipitationAmount],
+            precipitationUnit: .inches
+        )
+
+        let plot = try #require(data.plots.first)
+        #expect(plot.amountBucketHours == 6)
+        #expect(plot.amountBars.count == 2)
+        #expect(abs(plot.amountBars[0].inches - 0.5) < 0.0001)
+        #expect(plot.amountBars[0].kind == .snow)
+        #expect(abs(plot.amountBars[1].inches - 0.25) < 0.0001)
+        #expect(plot.amountBars[1].kind == .rain)
+        #expect(plot.presentPrecipitationKinds == [.rain, .snow])
+        #expect(plot.amountScaleMaximum == 0.5)
+        #expect(abs((plot.rangePrecipitationTotalInches ?? 0) - 0.75) < 0.0001)
+    }
+
+    @Test
+    func fiveDayPrecipitationBucketsIntoThreeHourIntervals() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let items = (0..<120).map { offset in
+            forecastItem(
+                date: start.addingTimeInterval(Double(offset) * 3600),
+                temperature: 50,
+                dewPoint: 45,
+                chance: 0.5,
+                amount: offset < 3 ? 0.1 : 0
+            )
+        }
+        let data = ForecastChartData(
+            items: items,
+            unit: .fahrenheit,
+            preferences: ComfortPreferences(),
+            readings: [.precipitationAmount],
+            precipitationUnit: .inches
+        )
+
+        let plot = try #require(data.plots.first)
+        #expect(plot.amountBucketHours == 3)
+        #expect(plot.amountBars.count == 1)
+        #expect(abs(plot.amountBars[0].inches - 0.3) < 0.0001)
+    }
+
+    @Test
+    func snowAndRainDifferInKindAndColorFromChance() {
+        let snowWeather = HourlyWeather(
+            date: .now,
+            temperatureFahrenheit: 30,
+            dewPointFahrenheit: 28,
+            precipitationChance: 0.7,
+            precipitationAmountInches: 0.1,
+            isPrecipitating: true,
+            isThunderstorm: false,
+            windMPH: 8,
+            gustMPH: nil,
+            symbolName: "cloud.snow.fill"
+        )
+        #expect(snowWeather.resolvedPrecipitationKind == .snow)
+        #expect(ForecastMetric.precipitationChance.color != PrecipitationKind.rain.color)
+        #expect(ForecastMetric.precipitationChance.color != PrecipitationKind.snow.color)
+        #expect(PrecipitationKind.rain.color != PrecipitationKind.snow.color)
+    }
+
     private func forecastItem(
         date: Date,
         temperature: Double,
@@ -230,7 +321,8 @@ struct ForecastChartDataTests {
         status: RecommendationStatus = .open,
         gust: Double? = nil,
         chance: Double = 0,
-        amount: Double? = nil
+        amount: Double? = nil,
+        precipitationKind: PrecipitationKind? = nil
     ) -> (weather: HourlyWeather, recommendation: Recommendation) {
         (
             weather: HourlyWeather(
@@ -240,6 +332,7 @@ struct ForecastChartDataTests {
                 dewPointFahrenheit: dewPoint,
                 precipitationChance: chance,
                 precipitationAmountInches: amount,
+                precipitationKind: precipitationKind,
                 isPrecipitating: false,
                 isThunderstorm: false,
                 windMPH: 0,

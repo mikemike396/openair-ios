@@ -68,6 +68,12 @@ struct Coordinate: Codable, Sendable, Equatable {
     }
 }
 
+enum PrecipitationKind: String, Codable, Sendable, Equatable, CaseIterable {
+    case rain
+    case snow
+    case mixed
+}
+
 struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
     let date: Date
     let temperatureFahrenheit: Double
@@ -75,6 +81,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
     let dewPointFahrenheit: Double
     let precipitationChance: Double
     let precipitationAmountInches: Double?
+    let precipitationKind: PrecipitationKind?
     let isPrecipitating: Bool
     let isThunderstorm: Bool
     let windMPH: Double
@@ -82,6 +89,26 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
     let symbolName: String
 
     var id: Date { date }
+
+    var resolvedPrecipitationKind: PrecipitationKind? {
+        if let precipitationKind {
+            return precipitationKind
+        }
+        let symbol = symbolName.lowercased()
+        if symbol.contains("sleet") || symbol.contains("hail") {
+            return .mixed
+        }
+        if symbol.contains("snow") {
+            return .snow
+        }
+        if symbol.contains("rain") || symbol.contains("drizzle") {
+            return .rain
+        }
+        if isPrecipitating || (precipitationAmountInches ?? 0) > 0 {
+            return .rain
+        }
+        return nil
+    }
 
     func temperatureFahrenheit(for source: TemperatureEvaluationSource) -> Double {
         switch source {
@@ -99,6 +126,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
         dewPointFahrenheit: Double,
         precipitationChance: Double,
         precipitationAmountInches: Double? = nil,
+        precipitationKind: PrecipitationKind? = nil,
         isPrecipitating: Bool,
         isThunderstorm: Bool,
         windMPH: Double,
@@ -111,6 +139,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
         self.dewPointFahrenheit = dewPointFahrenheit
         self.precipitationChance = precipitationChance
         self.precipitationAmountInches = precipitationAmountInches
+        self.precipitationKind = precipitationKind
         self.isPrecipitating = isPrecipitating
         self.isThunderstorm = isThunderstorm
         self.windMPH = windMPH
@@ -125,6 +154,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
         case dewPointFahrenheit
         case precipitationChance
         case precipitationAmountInches
+        case precipitationKind
         case isPrecipitating
         case isThunderstorm
         case windMPH
@@ -142,6 +172,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
             dewPointFahrenheit: try container.decode(Double.self, forKey: .dewPointFahrenheit),
             precipitationChance: try container.decode(Double.self, forKey: .precipitationChance),
             precipitationAmountInches: try container.decodeIfPresent(Double.self, forKey: .precipitationAmountInches),
+            precipitationKind: try container.decodeIfPresent(PrecipitationKind.self, forKey: .precipitationKind),
             isPrecipitating: try container.decode(Bool.self, forKey: .isPrecipitating),
             isThunderstorm: try container.decode(Bool.self, forKey: .isThunderstorm),
             windMPH: try container.decode(Double.self, forKey: .windMPH),

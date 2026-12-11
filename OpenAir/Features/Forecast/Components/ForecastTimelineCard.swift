@@ -291,11 +291,27 @@ private struct SelectionReadout: View {
             if !metrics.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: metricWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
                     ForEach(metrics) { metric in
-                        let accessibilityTitle = metric == .precipitationAmount
-                            ? String(localized: "Hourly precipitation amount")
-                            : metric.title(for: item.temperatureSource)
+                        let precipKind: PrecipitationKind? = if metric == .precipitationAmount,
+                            (item.weather.precipitationAmountInches ?? 0) > 0 || item.weather.isPrecipitating
+                        {
+                            item.weather.resolvedPrecipitationKind
+                        } else {
+                            nil
+                        }
+                        let title = if let precipKind {
+                            String(localized: "Hourly \(precipKind.label.lowercased())")
+                        } else {
+                            metric.shortTitle(for: item.temperatureSource)
+                        }
+                        let accessibilityTitle = if let precipKind {
+                            String(localized: "Hourly \(precipKind.label.lowercased()) amount")
+                        } else if metric == .precipitationAmount {
+                            String(localized: "Hourly precipitation amount")
+                        } else {
+                            metric.title(for: item.temperatureSource)
+                        }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(metric.shortTitle(for: item.temperatureSource))
+                            Text(title)
                                 .foregroundStyle(.secondary)
                                 .accessibilityLabel(accessibilityTitle)
                             if let value = metric.formattedValue(for: item, precipitationUnit: precipitationUnit) {
