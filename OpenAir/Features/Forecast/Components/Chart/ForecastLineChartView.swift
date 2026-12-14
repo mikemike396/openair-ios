@@ -18,13 +18,10 @@ struct ForecastPlotView: View {
     let axes: ForecastAxisMetrics
 
     @ScaledMetric(relativeTo: .caption2) private var defaultAxisPadding = 9
-    @ScaledMetric(relativeTo: .caption2) private var amountScaleAxisPadding = 17
     @ScaledMetric(relativeTo: .caption2) private var plotHeight = 120
     @ScaledMetric(relativeTo: .caption2) private var amountRowHeight = 76
 
-    private var axisPadding: CGFloat {
-        plot.showsSecondaryAmountScale ? amountScaleAxisPadding : defaultAxisPadding
-    }
+    private var axisPadding: CGFloat { defaultAxisPadding }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -39,11 +36,6 @@ struct ForecastPlotView: View {
                 HStack(spacing: 0) {
                     axisLabels(ticks: chartTicks, domain: plot.yDomain, format: plot.label(for:))
                     chart
-                        .overlay(alignment: .trailing) {
-                            if plot.showsSecondaryAmountScale {
-                                amountScaleLabels
-                            }
-                        }
                 }
                 .frame(height: plot.series.isEmpty ? amountRowHeight : plotHeight)
             }
@@ -119,12 +111,18 @@ struct ForecastPlotView: View {
             default: series.title
             }
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Path { path in
-                    path.move(to: CGPoint(x: 0, y: 2))
-                    path.addLine(to: CGPoint(x: 15, y: 2))
+                if series.metric == .precipitationChance {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(series.metric.color.opacity(0.24))
+                        .frame(width: 10, height: 8)
+                } else {
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: 2))
+                        path.addLine(to: CGPoint(x: 15, y: 2))
+                    }
+                    .stroke(series.metric.color, style: series.metric.lineStyle(itemCount: plot.itemCount))
+                    .frame(width: 15, height: 4)
                 }
-                .stroke(series.metric.color, style: series.metric.lineStyle(itemCount: plot.itemCount))
-                .frame(width: 15, height: 4)
                 readingLabel(title, value: selectedReading(for: series.metric), sizingValues: sizingValues)
             }
             .font(.caption.weight(.semibold))
@@ -151,7 +149,6 @@ struct ForecastPlotView: View {
     private var chart: some View {
         timelineChart(yDomain: plot.yDomain) {
             gridLines(at: chartTicks, opacity: plot.kind == .precipitation ? 0.12 : 0.17)
-            amountBars
 
             ForEach(plot.series) { series in
                 let metric = series.metric
@@ -162,15 +159,28 @@ struct ForecastPlotView: View {
                 }
 
                 ForEach(series.points) { point in
-                    LineMark(
-                        x: .value("Time", point.date),
-                        y: .value(series.title, point.value),
-                        series: .value("Series", "\(metric.rawValue)-\(point.seriesID)")
-                    )
-                    .foregroundStyle(metric.color)
-                    .lineStyle(metric.lineStyle(itemCount: plot.itemCount))
+                    if metric == .precipitationChance {
+                        AreaMark(
+                            x: .value("Time", point.date),
+                            yStart: .value("Zero", 0.0),
+                            yEnd: .value(series.title, point.value),
+                            series: .value("Series", "\(metric.rawValue)-\(point.seriesID)")
+                        )
+                        .foregroundStyle(metric.color.opacity(0.24))
+                        .interpolationMethod(.linear)
+                    } else {
+                        LineMark(
+                            x: .value("Time", point.date),
+                            y: .value(series.title, point.value),
+                            series: .value("Series", "\(metric.rawValue)-\(point.seriesID)")
+                        )
+                        .foregroundStyle(metric.color)
+                        .lineStyle(metric.lineStyle(itemCount: plot.itemCount))
+                    }
                 }
             }
+
+            amountBars
 
             selectionRule
 
@@ -193,30 +203,18 @@ struct ForecastPlotView: View {
         plot.ticks
     }
 
-    private var amountScaleColor: Color {
-        plot.presentPrecipitationKinds.count == 1
-            ? plot.presentPrecipitationKinds[0].color
-            : ForecastMetric.precipitationAmount.color
-    }
-
-    private var amountScaleLabels: some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            Text(plot.precipitationUnit.axisLabel(plot.amountScaleMaximum))
-            Spacer(minLength: 0)
-            Text(plot.precipitationUnit.axisLabel(0))
-        }
-        .padding(.trailing, 2)
-        .font(.caption2)
-        .foregroundStyle(amountScaleColor)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
     @ViewBuilder
     private var amountLegend: some View {
         let kinds = plot.presentPrecipitationKinds
-        if kinds.count > 1 {
-            HStack(spacing: 10) {
+        HStack(spacing: 10) {
+            if kinds.isEmpty {
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(ForecastMetric.precipitationAmount.color)
+                        .frame(width: 9, height: 9)
+                    Text("Amount")
+                }
+            } else {
                 ForEach(kinds, id: \.self) { kind in
                     HStack(spacing: 4) {
                         RoundedRectangle(cornerRadius: 2)
@@ -225,36 +223,9 @@ struct ForecastPlotView: View {
                         Text(kind.label)
                     }
                 }
-                readingLabel(
-                    selectedAmountTitle,
-                    value: selectedReading(for: .precipitationAmount),
-                    sizingValues: [plot.precipitationUnit.axisLabel(plot.amountScaleMaximum)]
-                )
             }
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-            let kind = kinds.first ?? .rain
-            HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(amountBarColor(for: kind, isSelected: false))
-                    .frame(width: 9, height: 9)
-                readingLabel(
-                    kinds.isEmpty ? String(localized: "Amount") : kind.label,
-                    value: selectedReading(for: .precipitationAmount),
-                    sizingValues: [plot.precipitationUnit.axisLabel(plot.amountScaleMaximum)]
-                )
-            }
-            .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private var selectedAmountTitle: String {
-        if let kind = selectedItem?.weather.resolvedPrecipitationKind,
-           (selectedItem?.weather.precipitationAmountInches ?? 0) > 0 || selectedItem?.weather.isPrecipitating == true
-        {
-            return kind.label
-        }
-        return String(localized: "Amount")
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func amountBarColor(for kind: PrecipitationKind, isSelected: Bool) -> Color {
@@ -263,18 +234,13 @@ struct ForecastPlotView: View {
     }
 
     private var amountBars: some ChartContent {
-        ForEach(plot.amountBars) { interval in
+        ForEach(plot.amountBars + plot.snowfallBars) { interval in
             let duration = interval.end.timeIntervalSince(interval.start)
-            let barStart: Date = if plot.amountBucketHours == 1 {
-                max(xDomain.lowerBound, interval.start.addingTimeInterval(-duration * 0.34))
-            } else {
-                max(xDomain.lowerBound, interval.start.addingTimeInterval(duration * 0.12))
-            }
-            let barEnd: Date = if plot.amountBucketHours == 1 {
-                min(xDomain.upperBound, interval.start.addingTimeInterval(duration * 0.34))
-            } else {
-                min(xDomain.upperBound, interval.end.addingTimeInterval(-duration * 0.12))
-            }
+            let offset = interval.isSnowfallDepth ? duration * 0.18 : -duration * 0.18
+            let halfWidth = duration * 0.27
+            let center = interval.start.addingTimeInterval(duration / 2 + offset)
+            let barStart = max(xDomain.lowerBound, center.addingTimeInterval(-halfWidth))
+            let barEnd = min(xDomain.upperBound, center.addingTimeInterval(halfWidth))
             let isSelected = selectedItem.map {
                 $0.date >= interval.start && $0.date < interval.end
             } ?? false
@@ -284,7 +250,9 @@ struct ForecastPlotView: View {
                 yStart: .value("Zero", 0.0),
                 yEnd: .value(ForecastMetric.precipitationAmountTitle, plot.amountPlotValue(inches: interval.inches))
             )
-            .foregroundStyle(amountBarColor(for: interval.kind, isSelected: isSelected))
+            .foregroundStyle(interval.isSnowfallDepth
+                ? PrecipitationKind.snow.color
+                : amountBarColor(for: interval.kind, isSelected: isSelected))
             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2))
         }
     }
@@ -316,6 +284,7 @@ struct ForecastPlotView: View {
         Chart(content: content)
             .chartXScale(domain: xDomain, range: .plotDimension(padding: 0))
             .chartYScale(domain: yDomain, range: .plotDimension(padding: axisPadding))
+            .chartPlotStyle { plot in plot.clipped() }
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
             .chartOverlay { chart in
@@ -328,9 +297,36 @@ struct ForecastPlotView: View {
                         }
                         .frame(width: frame.width, height: frame.height)
                         .position(x: frame.midX, y: frame.midY)
+
+                        if plot.showsSecondaryAmountScale {
+                            VStack(alignment: .trailing, spacing: 0) {
+                                amountScaleEndpoint(plot.amountScaleMaximum)
+                                Spacer(minLength: 0)
+                                amountScaleEndpoint(0)
+                                    .offset(y: 4)
+                            }
+                            .frame(width: frame.width - 6, height: frame.height - 2, alignment: .trailing)
+                            .position(x: frame.midX - 3, y: frame.midY)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
                     }
                 }
             }
+    }
+
+    private func amountScaleEndpoint(_ value: Double) -> some View {
+        Text(plot.precipitationUnit.axisLabel(value))
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(amountScaleColor)
+            .padding(.horizontal, 3)
+            .background(.regularMaterial, in: Capsule())
+    }
+
+    private var amountScaleColor: Color {
+        plot.presentPrecipitationKinds.count == 1
+            ? plot.presentPrecipitationKinds[0].color
+            : ForecastMetric.precipitationAmount.color
     }
 
     private func axisLabels(

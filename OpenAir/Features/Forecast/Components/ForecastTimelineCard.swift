@@ -10,18 +10,25 @@ struct ForecastTimelineCard: View {
     @Environment(\.calendar) private var calendar
 
     var body: some View {
+        let forecastCalendar = snapshot.forecastTimeZone.map { timeZone in
+            var calendar = calendar
+            calendar.timeZone = timeZone
+            return calendar
+        } ?? calendar
         let dailyTotals = chartData.metrics.contains(.precipitationAmount)
-            ? DailyPrecipitationLabels(snapshot: snapshot, items: chartData.items, calendar: calendar, unit: precipitationUnit)
+            ? DailyPrecipitationLabels(snapshot: snapshot, items: chartData.items, calendar: forecastCalendar, unit: precipitationUnit)
             : nil
         WeatherCard {
             Content(
                 chartData: chartData,
                 precipitationUnit: precipitationUnit,
                 dailyTotals: dailyTotals,
+                calendar: forecastCalendar,
                 initialSelectedDate: initialSelectedDate,
                 range: range
             )
         }
+        .environment(\.calendar, forecastCalendar)
         .transformAnchorPreference(key: ForecastSelectionPreference.self, value: .bounds) { selection, bounds in
             selection.timeline = bounds
         }
@@ -32,8 +39,8 @@ private struct Content: View {
     let chartData: ForecastChartData
     let precipitationUnit: ForecastPrecipitationUnit
     let dailyTotals: DailyPrecipitationLabels?
+    let calendar: Calendar
     let range: ForecastRange
-    @Environment(\.calendar) private var calendar
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption2) private var axisLabelWidth = 42
     @ScaledMetric(relativeTo: .caption2) private var statusLabelSize = 10
@@ -43,12 +50,14 @@ private struct Content: View {
         chartData: ForecastChartData,
         precipitationUnit: ForecastPrecipitationUnit,
         dailyTotals: DailyPrecipitationLabels?,
+        calendar: Calendar,
         initialSelectedDate: Date?,
         range: ForecastRange
     ) {
         self.chartData = chartData
         self.precipitationUnit = precipitationUnit
         self.dailyTotals = dailyTotals
+        self.calendar = calendar
         self.range = range
         _selectedDate = State(initialValue: chartData.nearestItem(to: initialSelectedDate ?? .now)?.date)
     }
@@ -94,7 +103,9 @@ private struct Content: View {
                 ForEach(chartData.plots) { plot in
                     let isFirstChart = plot.id == firstChartID
                     let rangeTotal = plot.rangePrecipitationTotalInches.map {
-                        range.precipitationTotalLabel(precipitationUnit.formatted(inches: $0))
+                        let precipitation = range.precipitationTotalLabel(precipitationUnit.formatted(inches: $0))
+                        guard let snow = plot.rangeSnowfallTotalInches else { return precipitation }
+                        return "\(precipitation) · \(String(localized: "Snow")): \(precipitationUnit.formatted(inches: snow))"
                     }
                     VStack(alignment: .leading, spacing: isFirstChart ? 15 : 4) {
                         ForecastPlotView(
@@ -111,11 +122,19 @@ private struct Content: View {
                         if isFirstChart {
                             windowRecommendations(for: selectedItem)
                         } else if plot.showsChart {
-                            dayAxis
+                            ForecastDayAxisView(
+                                xDomain: chartData.xDomain,
+                                calendar: calendar,
+                                axes: axes
+                            )
                         }
 
                         if plot.showsAmounts {
-                            precipitationTotals(dailyTotal: dailyTotal, rangeTotal: rangeTotal)
+                            precipitationTotals(
+                                selectedItem: selectedItem,
+                                dailyTotal: dailyTotal,
+                                rangeTotal: rangeTotal
+                            )
                                 .accessibilityHidden(true)
                         }
                     }
@@ -131,31 +150,54 @@ private struct Content: View {
     }
 
     @ViewBuilder
-    private func precipitationTotals(dailyTotal: DailyPrecipitationLabel?, rangeTotal: String?) -> some View {
+    private func precipitationTotals(
+        selectedItem: ForecastTimelineItem,
+        dailyTotal: DailyPrecipitationLabel?,
+        rangeTotal: String?
+    ) -> some View {
         if let rangeTotal {
-            let rangeLabel = Text(rangeTotal)
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.trailing)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    dailyTotal
-                        .fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 0)
-                    rangeLabel
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    dailyTotal
-                    rangeLabel
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
+            VStack(alignment: .leading, spacing: 4) {
+                precipitationSummaryLine(icon: "clock", text: selectedHourPrecipitationLabel(for: selectedItem))
+                precipitationSummaryLine(icon: "calendar", content: { dailyTotal })
+                precipitationSummaryLine(icon: "calendar.badge.clock", text: rangeTotal)
             }
+            .font(.caption)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
         } else {
             dailyTotal
         }
+    }
+
+    private func precipitationSummaryLine<Content: View>(
+        icon: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: icon)
+                .font(.caption2)
+                .frame(width: 14)
+                .accessibilityHidden(true)
+            content()
+        }
+    }
+
+    private func precipitationSummaryLine(icon: String, text: String) -> some View {
+        precipitationSummaryLine(icon: icon) { Text(text) }
+    }
+
+    private func selectedHourPrecipitationLabel(for item: ForecastTimelineItem) -> String {
+        let style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone)
+            .weekday(.abbreviated)
+            .hour()
+        let hour = item.date.formatted(style)
+        let amount = item.weather.precipitationAmountInches.map {
+            precipitationUnit.formatted(inches: $0)
+        } ?? String(localized: "Unavailable")
+        let snowText = item.weather.snowfallAmountInches.flatMap { snow in
+            snow > 0 ? String(localized: " · Snow: \(precipitationUnit.formatted(inches: snow))") : nil
+        } ?? ""
+        return String(localized: "\(hour) · Precip: \(amount)\(snowText)")
     }
 
     private func windowRecommendations(for selectedItem: ForecastTimelineItem) -> some View {
@@ -191,7 +233,11 @@ private struct Content: View {
     }
 
     private var dayAxis: some View {
-        ForecastDayAxisView(xDomain: chartData.xDomain, calendar: calendar, axes: axes)
+        ForecastDayAxisView(
+            xDomain: chartData.xDomain,
+            calendar: calendar,
+            axes: axes
+        )
     }
 
     private var dateRangeText: String {
@@ -364,11 +410,13 @@ private struct DailyPrecipitationLabels {
             }
             let day = date.formatted(style)
             let amount = unit.formatted(inches: inches)
+            let snowfall = snapshot.dailySnowfallInches(for: date).flatMap { $0 > 0 ? unit.formatted(inches: $0) : nil }
+            let snowText = snowfall.map { " · \(String(localized: "Snow")): \($0)" } ?? ""
             if forecastCalendar.dateComponents(dayComponents, from: date) != calendar.dateComponents(dayComponents, from: date) {
                 let zone = timeZone.abbreviation(for: date) ?? timeZone.identifier
-                labels[date] = String(localized: "\(day) precip total (\(zone)): \(amount)")
+                labels[date] = String(localized: "\(day) · Precip (\(zone)): \(amount)") + snowText
             } else {
-                labels[date] = String(localized: "\(day) precip total: \(amount)")
+                labels[date] = String(localized: "\(day) · Precip: \(amount)") + snowText
             }
         }
         possibleTexts = Set(labelsByHour.values).sorted()
