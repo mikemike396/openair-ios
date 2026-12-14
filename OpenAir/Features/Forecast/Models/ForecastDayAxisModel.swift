@@ -114,7 +114,8 @@ struct ForecastDayAxisLabel: Identifiable, Equatable {
                 )
             }
 
-            guard let nextDay = calendar.date(byAdding: .day, value: dayInterval, to: day) else {
+            let interval = labels.isEmpty ? 1 : dayInterval
+            guard let nextDay = calendar.date(byAdding: .day, value: interval, to: day) else {
                 return labels
             }
             day = nextDay

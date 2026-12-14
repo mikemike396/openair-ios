@@ -32,6 +32,7 @@ struct WeatherKitClient: WeatherProviding {
             dewPoint: weather.0.dewPoint,
             precipitationChance: currentHourForecast?.precipitationChance ?? 0,
             precipitationAmountInches: currentHourForecast?.precipitationAmount.converted(to: .inches).value,
+            snowfallAmountInches: currentHourForecast?.snowfallAmount.converted(to: .inches).value,
             condition: weather.0.condition,
             wind: weather.0.wind,
             symbolName: weather.0.symbolName
@@ -44,13 +45,18 @@ struct WeatherKitClient: WeatherProviding {
                 dewPoint: $0.dewPoint,
                 precipitationChance: $0.precipitationChance,
                 precipitationAmountInches: $0.precipitationAmount.converted(to: .inches).value,
+                snowfallAmountInches: $0.snowfallAmount.converted(to: .inches).value,
                 condition: $0.condition,
                 wind: $0.wind,
                 symbolName: $0.symbolName
             )
         }
         let dailyPrecipitation = await daily?.forecast.map {
-            DailyPrecipitation(date: $0.date, amountInches: $0.precipitationAmountByType.precipitation.converted(to: .inches).value)
+            DailyPrecipitation(
+                date: $0.date,
+                amountInches: $0.precipitationAmountByType.precipitation.converted(to: .inches).value,
+                snowfallAmountInches: $0.precipitationAmountByType.snowfallAmount.amount.converted(to: .inches).value
+            )
         }
         return WeatherSnapshot(
             locationName: place.name,
@@ -75,6 +81,7 @@ struct WeatherKitClient: WeatherProviding {
         dewPoint: Measurement<UnitTemperature>,
         precipitationChance: Double,
         precipitationAmountInches: Double? = nil,
+        snowfallAmountInches: Double? = nil,
         condition: WeatherCondition,
         wind: Wind,
         symbolName: String
@@ -95,6 +102,7 @@ struct WeatherKitClient: WeatherProviding {
             dewPointFahrenheit: dewPoint.converted(to: .fahrenheit).value,
             precipitationChance: precipitationChance,
             precipitationAmountInches: precipitationAmountInches,
+            snowfallAmountInches: snowfallAmountInches,
             precipitationKind: precipitationKind,
             isPrecipitating: precipitating,
             isThunderstorm: thunder,

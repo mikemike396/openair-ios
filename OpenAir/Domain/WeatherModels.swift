@@ -39,6 +39,13 @@ struct WeatherSnapshot: Codable, Sendable, Equatable {
         return dailyPrecipitation?.first { calendar.isDate($0.date, inSameDayAs: date) }?.amountInches
     }
 
+    func dailySnowfallInches(for date: Date) -> Double? {
+        guard let forecastTimeZone else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = forecastTimeZone
+        return dailyPrecipitation?.first { calendar.isDate($0.date, inSameDayAs: date) }?.snowfallAmountInches
+    }
+
     var isStale: Bool {
         Date.now.timeIntervalSince(fetchedAt) > .staleCacheInterval
     }
@@ -47,6 +54,13 @@ struct WeatherSnapshot: Codable, Sendable, Equatable {
 struct DailyPrecipitation: Codable, Sendable, Equatable {
     let date: Date
     let amountInches: Double
+    let snowfallAmountInches: Double?
+
+    init(date: Date, amountInches: Double, snowfallAmountInches: Double? = nil) {
+        self.date = date
+        self.amountInches = amountInches
+        self.snowfallAmountInches = snowfallAmountInches
+    }
 }
 
 struct Coordinate: Codable, Sendable, Equatable {
@@ -81,6 +95,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
     let dewPointFahrenheit: Double
     let precipitationChance: Double
     let precipitationAmountInches: Double?
+    let snowfallAmountInches: Double?
     let precipitationKind: PrecipitationKind?
     let isPrecipitating: Bool
     let isThunderstorm: Bool
@@ -126,6 +141,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
         dewPointFahrenheit: Double,
         precipitationChance: Double,
         precipitationAmountInches: Double? = nil,
+        snowfallAmountInches: Double? = nil,
         precipitationKind: PrecipitationKind? = nil,
         isPrecipitating: Bool,
         isThunderstorm: Bool,
@@ -139,6 +155,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
         self.dewPointFahrenheit = dewPointFahrenheit
         self.precipitationChance = precipitationChance
         self.precipitationAmountInches = precipitationAmountInches
+        self.snowfallAmountInches = snowfallAmountInches
         self.precipitationKind = precipitationKind
         self.isPrecipitating = isPrecipitating
         self.isThunderstorm = isThunderstorm
@@ -154,6 +171,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
         case dewPointFahrenheit
         case precipitationChance
         case precipitationAmountInches
+        case snowfallAmountInches
         case precipitationKind
         case isPrecipitating
         case isThunderstorm
@@ -172,6 +190,7 @@ struct HourlyWeather: Codable, Identifiable, Sendable, Equatable {
             dewPointFahrenheit: try container.decode(Double.self, forKey: .dewPointFahrenheit),
             precipitationChance: try container.decode(Double.self, forKey: .precipitationChance),
             precipitationAmountInches: try container.decodeIfPresent(Double.self, forKey: .precipitationAmountInches),
+            snowfallAmountInches: try container.decodeIfPresent(Double.self, forKey: .snowfallAmountInches),
             precipitationKind: try container.decodeIfPresent(PrecipitationKind.self, forKey: .precipitationKind),
             isPrecipitating: try container.decode(Bool.self, forKey: .isPrecipitating),
             isThunderstorm: try container.decode(Bool.self, forKey: .isThunderstorm),

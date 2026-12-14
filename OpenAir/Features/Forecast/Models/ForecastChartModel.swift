@@ -82,7 +82,7 @@ enum ForecastMetric: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .temperature: item.unit.chartValue(item.weather.temperatureFahrenheit(for: item.temperatureSource))
         case .dewPoint: item.dewPoint
-        case .precipitationChance: item.weather.precipitationChance
+        case .precipitationChance: min(max(item.weather.precipitationChance, 0), 1)
         case .precipitationAmount: item.weather.precipitationAmountInches
         case .wind: item.weather.windMPH
         case .gust: item.weather.gustMPH
@@ -165,8 +165,8 @@ extension PrecipitationKind {
         case .snow:
             Color(uiColor: UIColor { traits in
                 traits.userInterfaceStyle == .dark
-                    ? .white
-                    : UIColor(red: 0.70, green: 0.75, blue: 0.82, alpha: 1.0)
+                    ? UIColor(red: 0.66, green: 0.73, blue: 1.0, alpha: 1.0)
+                    : UIColor(red: 0.36, green: 0.43, blue: 0.78, alpha: 1.0)
             })
         case .mixed: .indigo
         }
@@ -178,14 +178,16 @@ struct ForecastPrecipitationInterval: Identifiable {
     let end: Date
     let inches: Double
     let kind: PrecipitationKind
+    let isSnowfallDepth: Bool
 
-    var id: Date { start }
+    var id: String { "\(start.timeIntervalSince1970)-\(kind.rawValue)-\(isSnowfallDepth)-\(inches)" }
 
-    init(start: Date, end: Date, inches: Double, kind: PrecipitationKind = .rain) {
+    init(start: Date, end: Date, inches: Double, kind: PrecipitationKind = .rain, isSnowfallDepth: Bool = false) {
         self.start = start
         self.end = end
         self.inches = inches
         self.kind = kind
+        self.isSnowfallDepth = isSnowfallDepth
     }
 }
 
@@ -265,13 +267,16 @@ struct ForecastPlot: Identifiable {
     let yDomain: ClosedRange<Double>
     let ticks: [Double]
     let hourlyAmounts: [ForecastPrecipitationInterval]
+    let snowfallHours: [ForecastPrecipitationInterval]
     let wetHours: [ForecastPrecipitationInterval]
     let amountBars: [ForecastPrecipitationInterval]
+    let snowfallBars: [ForecastPrecipitationInterval]
     let amountBucketHours: Int
     let amountScaleMaximum: Double
     let presentPrecipitationKinds: [PrecipitationKind]
     let itemCount: Int
     let rangePrecipitationTotalInches: Double?
+    let rangeSnowfallTotalInches: Double?
     let showsAmounts: Bool
     let precipitationUnit: ForecastPrecipitationUnit
     private let unit: TemperatureUnit
@@ -303,6 +308,17 @@ struct ForecastPlot: Identifiable {
             }
         } : []
         self.hourlyAmounts = hourlyAmounts
+        let snowfallHours: [ForecastPrecipitationInterval] = showsAmounts ? items.compactMap { item in
+            guard let amount = item.weather.snowfallAmountInches, amount > 0 else { return nil }
+            return ForecastPrecipitationInterval(
+                start: item.date,
+                end: item.date.addingTimeInterval(3600),
+                inches: amount,
+                kind: .snow,
+                isSnowfallDepth: true
+            )
+        } : []
+        self.snowfallHours = snowfallHours
         let wetHours = hourlyAmounts.filter { $0.inches > 0 }
         self.wetHours = wetHours
         let bucketHours = Self.amountBucketHours(for: items.count)
@@ -313,11 +329,18 @@ struct ForecastPlot: Identifiable {
             bucketHours: bucketHours
         )
         self.amountBars = amountBars
+        let snowfallBars = Self.bucketedIntervals(
+            from: snowfallHours,
+            anchor: items.first?.date,
+            bucketHours: bucketHours
+        )
+        self.snowfallBars = snowfallBars
         self.presentPrecipitationKinds = PrecipitationKind.allCases.filter { kind in
-            amountBars.contains { $0.kind == kind }
+            (amountBars + snowfallBars).contains { $0.kind == kind }
         }
-        amountScaleMaximum = Self.amountScaleMaximum(for: amountBars, unit: precipitationUnit)
+        amountScaleMaximum = Self.amountScaleMaximum(for: amountBars + snowfallBars, unit: precipitationUnit)
         rangePrecipitationTotalInches = hourlyAmounts.isEmpty ? nil : hourlyAmounts.reduce(0) { $0 + $1.inches }
+        rangeSnowfallTotalInches = snowfallHours.isEmpty ? nil : snowfallHours.reduce(0) { $0 + $1.inches }
         let showsChance = metrics.contains(.precipitationChance)
         series = metrics.filter { $0 != .precipitationAmount }.map { metric in
             var points: [Point] = []
@@ -353,7 +376,7 @@ struct ForecastPlot: Identifiable {
         case .precipitation:
             let top = showsChance ? 1 : amountScaleMaximum
             yDomain = 0...top
-            ticks = [0, top / 2, top]
+            ticks = [0, top * 0.25, top * 0.5, top * 0.75, top]
         case .wind:
             let step = Self.roundedUp(max((values.max() ?? 0) / 4, 5))
             let top = step * 4
@@ -362,7 +385,7 @@ struct ForecastPlot: Identifiable {
         }
     }
 
-    var hasAccumulation: Bool { !wetHours.isEmpty }
+    var hasAccumulation: Bool { !wetHours.isEmpty || !snowfallHours.isEmpty }
     var showsChart: Bool { !series.isEmpty || hasAccumulation }
     var showsChance: Bool { series.contains { $0.metric == .precipitationChance } }
 
@@ -431,7 +454,8 @@ struct ForecastPlot: Identifiable {
                 start: start,
                 end: start.addingTimeInterval(bucketDuration),
                 inches: totalInches,
-                kind: dominantKind
+                kind: dominantKind,
+                isSnowfallDepth: intervals.allSatisfy(\.isSnowfallDepth)
             )
         }
     }
