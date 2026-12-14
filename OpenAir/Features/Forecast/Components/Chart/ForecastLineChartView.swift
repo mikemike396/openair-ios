@@ -305,7 +305,7 @@ struct ForecastPlotView: View {
                                 amountScaleEndpoint(0)
                                     .offset(y: 4)
                             }
-                            .frame(width: frame.width - 6, height: frame.height - 2)
+                            .frame(width: frame.width - 6, height: frame.height - 2, alignment: .trailing)
                             .position(x: frame.midX - 3, y: frame.midY)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
